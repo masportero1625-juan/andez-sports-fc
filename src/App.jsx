@@ -2151,10 +2151,18 @@ function GLBPlayer({ playerId, color, number, isSelected, onClick, facing = 0, r
     return c;
   }, [scene]);
 
-  // Mapa directo de huesos reales del esqueleto (Mixamo / estándar)
+  // Parámetros de calibración de palmas (ajustar de a uno solo si es necesario)
+  const PALM_T = 0.6;
+  const PALM_SIGN = 1;
+  const UP_ASSIST = 0;
+  const BALL_RADIUS_WORLD = 0.22;
+
+  // Mapa directo de huesos reales del esqueleto + calibración de palmas en bind pose (T-pose)
   const boneRefs = useMemo(() => {
-    const found = { rightHand: null, leftHand: null, rightFoot: null, leftFoot: null, head: null };
+    const found = { rightHand: null, leftHand: null, rightFoot: null, leftFoot: null, head: null, palms: {} };
+    let skel = null;
     clone.traverse((obj) => {
+      if (obj.isSkinnedMesh && obj.skeleton && !skel) skel = obj.skeleton;
       if (!obj.isBone) return;
       const nm = (obj.name || '').toLowerCase();
       if (!found.rightHand && nm.includes('righthand') && !nm.includes('thumb') && !nm.includes('index') && !nm.includes('middle') && !nm.includes('ring') && !nm.includes('pinky')) found.rightHand = obj;
@@ -2163,6 +2171,37 @@ function GLBPlayer({ playerId, color, number, isSelected, onClick, facing = 0, r
       else if (!found.leftFoot && (nm.includes('leftfoot') || nm.includes('lefttoe'))) found.leftFoot = obj;
       else if (!found.head && nm.endsWith('head')) found.head = obj;
     });
+
+    if (skel) {
+      skel.pose();
+      clone.updateMatrixWorld(true);
+      for (const [side, hand] of [['Right', found.rightHand], ['Left', found.leftHand]]) {
+        if (!hand) continue;
+        let mid = null;
+        hand.traverse((c) => {
+          if (mid || !c.isBone) return;
+          const cn = (c.name || '').toLowerCase();
+          if (cn.includes('handmiddle1') || cn.includes('middle1')) mid = c;
+        });
+        if (!mid) mid = hand.children.find((c) => c.isBone);
+        if (!mid) continue;
+
+        const handP = hand.getWorldPosition(new THREE.Vector3());
+        const midP = mid.getWorldPosition(new THREE.Vector3());
+        const finger = midP.clone().sub(handP).normalize();
+
+        // Normal de palma en bind pose (hacia abajo, ortogonalizada respecto a los dedos)
+        const n = new THREE.Vector3(0, -1, 0);
+        n.addScaledVector(finger, -n.dot(finger)).normalize();
+
+        const inv = hand.matrixWorld.clone().invert();
+        found.palms[side] = {
+          hand,
+          pLocal: handP.clone().lerp(midP, PALM_T).applyMatrix4(inv),
+          nLocal: n.clone().transformDirection(inv).multiplyScalar(PALM_SIGN).normalize(),
+        };
+      }
+    }
     return found;
   }, [clone]);
 
@@ -2173,6 +2212,12 @@ function GLBPlayer({ playerId, color, number, isSelected, onClick, facing = 0, r
     rf: new THREE.Vector3(),
     lf: new THREE.Vector3(),
     hd: new THREE.Vector3(),
+    palmP: new THREE.Vector3(),
+    palmN: new THREE.Vector3(),
+    palmUp: new THREE.Vector3(0, 1, 0),
+    ballR: new THREE.Vector3(),
+    ballL: new THREE.Vector3(),
+    palmsBall: new THREE.Vector3(),
   }), []);
 
   // Un mixer por instancia; se actualiza UNA sola vez por frame (más abajo)
@@ -2333,13 +2378,38 @@ function GLBPlayer({ playerId, color, number, isSelected, onClick, facing = 0, r
 
     if (!playerId) return;
     clone.updateMatrixWorld(true);
-    const { rightHand, leftHand, rightFoot, leftFoot, head } = boneRefs;
-    const { rh, lh, midH, rf, lf, hd } = boneVecs;
+    const { rightHand, leftHand, rightFoot, leftFoot, head, palms } = boneRefs;
+    const { rh, lh, midH, rf, lf, hd, palmP, palmN, palmUp, ballR, ballL, palmsBall } = boneVecs;
     if (rightHand) rightHand.getWorldPosition(rh);
     if (leftHand) leftHand.getWorldPosition(lh);
     if (rightHand && leftHand) midH.addVectors(rh, lh).multiplyScalar(0.5);
     else if (rightHand) midH.copy(rh);
     else if (leftHand) midH.copy(lh);
+
+    // Cálculo en vivo de sockets de palmas (centro de palma + normal * radio del balón)
+    let hasR = false;
+    let hasL = false;
+    if (palms?.Right) {
+      const s = palms.Right;
+      s.hand.localToWorld(palmP.copy(s.pLocal));
+      palmN.copy(s.nLocal).transformDirection(s.hand.matrixWorld).normalize();
+      if (UP_ASSIST > 0) palmN.lerp(palmUp, UP_ASSIST).normalize();
+      ballR.copy(palmP).addScaledVector(palmN, BALL_RADIUS_WORLD);
+      hasR = true;
+    }
+    if (palms?.Left) {
+      const s = palms.Left;
+      s.hand.localToWorld(palmP.copy(s.pLocal));
+      palmN.copy(s.nLocal).transformDirection(s.hand.matrixWorld).normalize();
+      if (UP_ASSIST > 0) palmN.lerp(palmUp, UP_ASSIST).normalize();
+      ballL.copy(palmP).addScaledVector(palmN, BALL_RADIUS_WORLD);
+      hasL = true;
+    }
+    if (hasR && hasL) palmsBall.addVectors(ballR, ballL).multiplyScalar(0.5);
+    else if (hasR) palmsBall.copy(ballR);
+    else if (hasL) palmsBall.copy(ballL);
+    else palmsBall.copy(midH);
+
     if (rightFoot) rightFoot.getWorldPosition(rf);
     if (leftFoot) leftFoot.getWorldPosition(lf);
     if (head) head.getWorldPosition(hd);
@@ -2353,7 +2423,9 @@ function GLBPlayer({ playerId, color, number, isSelected, onClick, facing = 0, r
       progress,
       rightHand: rightHand ? [rh.x, rh.y, rh.z] : null,
       leftHand: leftHand ? [lh.x, lh.y, lh.z] : null,
-      handsMid: (rightHand || leftHand) ? [midH.x, midH.y, midH.z] : null,
+      handsMid: (rightHand || leftHand) ? [palmsBall.x, palmsBall.y, palmsBall.z] : null,
+      palmsBall: (rightHand || leftHand) ? [palmsBall.x, palmsBall.y, palmsBall.z] : null,
+      ballOnR: hasR ? [ballR.x, ballR.y, ballR.z] : (rightHand ? [rh.x, rh.y, rh.z] : null),
       rightFoot: rightFoot ? [rf.x, rf.y, rf.z] : null,
       leftFoot: leftFoot ? [lf.x, lf.y, lf.z] : null,
       head: head ? [hd.x, hd.y, hd.z] : null,
@@ -3434,19 +3506,7 @@ function TacticalBall3D({ obj, pos, objects, isPC, onDown, handlePointerMove, ha
 
     // Durante reproducción: posición 100% determinista desde el reloj maestro
     if (PLAYBACK_MASTER.active && PLAYBACK_MASTER.ball.pos) {
-      let [px, py, pz] = PLAYBACK_MASTER.ball.pos;
-      if (PLAYBACK_MASTER.ball.bone === 'handsMid') {
-        const ownerObj = objects.find((o) => o.id === PLAYBACK_MASTER.ball.owner);
-        const rad = ((ownerObj?.rotation ?? 0) * Math.PI) / 180;
-        const fwdX = isPC ? Math.cos(rad) : -Math.sin(rad);
-        const fwdZ = isPC ? Math.sin(rad) : Math.cos(rad);
-        // Meter el balón hacia adentro (entre las palmas y el pecho/abdomen, -0.14 m)
-        // y elevarlo +0.34 m sobre el eje de las muñecas para que repose encima de las palmas
-        // durante toda la incorporación sin atravesar ni colgar del dorso
-        px -= fwdX * 0.14;
-        py = Math.max(0.24, py + 0.34);
-        pz -= fwdZ * 0.14;
-      }
+      const [px, py, pz] = PLAYBACK_MASTER.ball.pos;
       g.position.set(px, py, pz);
       return;
     }
