@@ -2154,7 +2154,7 @@ function GLBPlayer({ playerId, color, number, isSelected, onClick, facing = 0, r
   // Parámetros de calibración de palmas (ajustar de a uno solo si es necesario)
   const PALM_T = 0.6;
   const PALM_SIGN = 1;
-  const UP_ASSIST = 0;
+  const UP_ASSIST = 0.45;
   const BALL_RADIUS_WORLD = 0.22;
 
   // Mapa directo de huesos reales del esqueleto + calibración de palmas en bind pose (T-pose)
