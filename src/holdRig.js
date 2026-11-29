@@ -3,11 +3,11 @@ import * as THREE from 'three';
 export const HOLD_TUNE = {
   PALM_T: 0.6,      // 0 = muñeca, 1 = nudillo del dedo medio
   SKIN: 0.20,       // medio grosor de la mano como fracción del largo muñeca->nudillo
-  SIGN: -1,         // 1 = palma hacia abajo en T-pose Mixamo (-1 solo si el gizmo muestra la normal saliendo por el dorso)
-  UP_ASSIST: 0.05,  // apoyo suave hacia arriba sin levantar el balón antes de que suban los brazos
-  TORSO_K: 0.38,    // radio de torso = TORSO_K * ancho de hombros
-  BODY_RAMP: 0.35,  // s tras la tomada para activar empuje anti-torso
-  BLEND: 0.28,      // s de acople continuo para eliminar el bote entre césped y recogida
+  SIGN: -1,         // normal hacia el interior de las palmas (confirmado en captura)
+  UP_ASSIST: 0.12,  // mantiene las palmas orientadas hacia arriba durante todo el arco de subida
+  TORSO_K: 0.26,    // radio de torso ajustado para evitar empuje brusco cuando el arquero está inclinado
+  BODY_RAMP: 0.55,  // activa el anti-torso recién cuando el arquero ya enderezó el tronco
+  BLEND: 0.06,      // acople inmediato al contacto sin arrastrar el balón desde el césped
 };
 
 export const HOLDLIVE = {
