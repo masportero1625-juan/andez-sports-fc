@@ -43,11 +43,29 @@ export function calibrateHoldRig(root, skeleton) {
     const mid = findBone(root, side + 'HandMiddle1') ?? hand?.children.find((c) => c.isBone);
     if (!hand || !mid) continue;
 
-    const hP = wp(hand);
-    const mP = wp(mid);
-    const len = hP.distanceTo(mP);
-    const finger = mP.clone().sub(hP).normalize();
+    for (const side of ['Right', 'Left']) {
+    const hand = findBone(root, side + 'Hand');
+    if (!hand) continue;
+    const mid = findBone(root, side + 'HandMiddle1') ?? hand.children.find((c) => c.isBone);
+    const forearm = findBone(root, side + 'ForeArm');
 
+    const hP = wp(hand);
+    let len = 0.08;
+    let finger = null;
+
+    if (mid) {
+      const mP = wp(mid);
+      len = hP.distanceTo(mP);
+      finger = mP.clone().sub(hP).normalize();
+    } else if (forearm) {
+      const fP = wp(forearm);
+      len = hP.distanceTo(fP) * 0.35;
+      finger = hP.clone().sub(fP).normalize();
+    } else {
+      continue;
+    }
+
+    const mP = hP.clone().addScaledVector(finger, len);
     const n = new THREE.Vector3(0, -1, 0);
     n.addScaledVector(finger, -n.dot(finger)).normalize();
 
@@ -59,17 +77,12 @@ export function calibrateHoldRig(root, skeleton) {
       pLocal: surf.applyMatrix4(inv),
       nLocal: n.clone().transformDirection(inv),
     };
-  }
-
-  const hips = findBone(root, 'Hips');
-  const neck = findBone(root, 'Neck') ?? findBone(root, 'Spine2');
-  const lA = findBone(root, 'LeftArm');
-  const rA = findBone(root, 'RightArm');
+}
   const shoulder = lA && rA ? wp(lA).distanceTo(wp(rA)) : 0;
 
   return { palms, hips, neck, torsoR: T.TORSO_K * shoulder };
 }
-
+}
 const _p = new THREE.Vector3();
 const _n = new THREE.Vector3();
 const _acc = new THREE.Vector3();
