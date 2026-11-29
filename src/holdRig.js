@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 
 export const HOLD_TUNE = {
-  PALM_T: 0.85,     // 0.85 = zona media-alta de las palmas (evita que salte hacia atrás a las muñecas)
+  PALM_T: 0.85,     // zona alta de las palmas (evita que quede atrás en las muñecas)
   SKIN: 0.22,       // separación limpia de la superficie interna de los guantes
   SIGN: -1,         // normal hacia el interior de las palmas
-  UP_ASSIST: 0.18,  // acompaña el giro natural de las palmas hacia arriba al embolsar hacia el pecho
-  TORSO_K: 0.28,    // mantiene el balón abrazado delante del pecho sin atravesarlo
-  BODY_RAMP: 0.45,  // transición suave hacia el pecho durante la incorporación
-  BLEND: 0.18,      // 180 ms de entrada progresiva: el balón entra rodando a las manos sin salto brusco
+  UP_ASSIST: 0.14,  // acompaña el giro de las palmas hacia arriba al incorporarse
+  TORSO_K: 0.26,    // mantiene el balón abrazado delante del pecho
+  BODY_RAMP: 0.50,  // transición suave hacia el pecho al enderezarse
+  BLEND: 0.0,       // 0.0 = cero rebote al contacto
 };
 
 export const HOLDLIVE = {
