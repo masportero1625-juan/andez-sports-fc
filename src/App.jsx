@@ -2053,7 +2053,7 @@ function compileTacticalTimeline(frames) {
         heldBone && passer
           ? { type: 'HOLD', owner: passer.id, bone: heldBone, t0: 0, t1: tRel }
           : { type: 'REST', pos: bA, t0: 0, t1: tRel },
-        { type: 'FLIGHT', from: bA, to: bB, air: isAir, t0: tRel, t1: tArr, passer: passer?.id },
+        { type: 'FLIGHT', from: bA, to: bB, air: isAir, t0: tRel, t1: tArr, passer: passer?.id, receiver: receiver?.id || null },
         receiver && mR.kind === 'catch' && mR.holdBone
           ? { type: 'HOLD', owner: receiver.id, bone: mR.holdBone, t0: tArr, t1: seg.dur }
           : { type: 'REST', pos: bB, t0: tArr, t1: seg.dur },
@@ -4507,13 +4507,20 @@ export default function App() {
         } else if (piece.type === 'FLIGHT') {
           const u = clamp01((localT - piece.t0) / Math.max(0.05, piece.t1 - piece.t0));
           const a = ballState.entryWorld;
-          const b = toWorldField(piece.to);
-          const dist = Math.hypot(b[0] - a[0], b[2] - a[2]);
-          const arc = piece.air ? Math.min(3.2, Math.max(0.7, dist * 0.18)) : 0;
-          const horiz = piece.air ? u : u * (2 - u) * 0.15 + u * 0.85;
-          const y = 0.24 + (a[1] - 0.24) * (1 - u) + (piece.air ? Math.sin(Math.PI * u) * arc : 0);
-          targetW = [lerp(a[0], b[0], horiz), y, lerp(a[2], b[2], horiz)];
-        } else {
+      const b = toWorldField(piece.to);
+      const livePalm = piece.receiver ? PLAYER_BONES_WORLD[piece.receiver]?.palmsBall : null;
+      if (livePalm && u > 0.7) {
+        const blend = (u - 0.7) / 0.3;
+        b[0] = lerp(b[0], livePalm[0], blend);
+        b[1] = lerp(b[1], livePalm[1], blend);
+        b[2] = lerp(b[2], livePalm[2], blend);
+      }
+      const dist = Math.hypot(b[0] - a[0], b[2] - a[2]);
+      const arc = piece.air ? Math.min(3.2, Math.max(0.7, dist * 0.18)) : 0;
+      const horiz = u;
+      const y = b[1] + (a[1] - b[1]) * (1 - u) + (piece.air ? Math.sin(Math.PI * u) * arc : 0);
+      targetW = [lerp(a[0], b[0], horiz), y, lerp(a[2], b[2], horiz)];
+    } else {
           targetW = toWorldField(piece.pos);
           targetW[1] = 0.24;
         }
