@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 
 export const HOLD_TUNE = {
-  PALM_T: 0.6,      // 0 = muñeca, 1 = nudillo del dedo medio
-  SKIN: 0.20,       // medio grosor de la mano como fracción del largo muñeca->nudillo
-  SIGN: -1,         // normal hacia el interior de las palmas (confirmado en captura)
-  UP_ASSIST: 0.12,  // mantiene las palmas orientadas hacia arriba durante todo el arco de subida
-  TORSO_K: 0.26,    // radio de torso ajustado para evitar empuje brusco cuando el arquero está inclinado
-  BODY_RAMP: 0.55,  // activa el anti-torso recién cuando el arquero ya enderezó el tronco
-  BLEND: 0.0,      // acople inmediato al contacto sin arrastrar el balón desde el césped
+  PALM_T: 0.85,     // 0.85 = zona media-alta de las palmas (evita que salte hacia atrás a las muñecas)
+  SKIN: 0.22,       // separación limpia de la superficie interna de los guantes
+  SIGN: -1,         // normal hacia el interior de las palmas
+  UP_ASSIST: 0.18,  // acompaña el giro natural de las palmas hacia arriba al embolsar hacia el pecho
+  TORSO_K: 0.28,    // mantiene el balón abrazado delante del pecho sin atravesarlo
+  BODY_RAMP: 0.45,  // transición suave hacia el pecho durante la incorporación
+  BLEND: 0.18,      // 180 ms de entrada progresiva: el balón entra rodando a las manos sin salto brusco
 };
 
 export const HOLDLIVE = {
