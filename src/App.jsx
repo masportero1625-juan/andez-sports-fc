@@ -13,6 +13,7 @@ import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment';
 import fixWebmDuration from 'fix-webm-duration';
 import * as Mp4Muxer from 'mp4-muxer';
+import { calibrateHoldRig, solveHold, HOLD_TUNE, HOLD_QA, reportHoldQA, createHoldGizmo } from './holdRig';
 // CREDENCIALES SUPABASE
 const SB_URL = import.meta.env.VITE_SUPABASE_URL || 'https://btpzlnatmnmtmzdygcge.supabase.co';
 const SB_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_r0tfzyI2VCIHLHJb5H6kNw_x4euzZSg';
@@ -2158,8 +2159,8 @@ function GLBPlayer({ playerId, color, number, isSelected, onClick, facing = 0, r
   const BALL_RADIUS_WORLD = 0.22;
 
   // Mapa directo de huesos reales del esqueleto + calibración de palmas en bind pose (T-pose)
-  const boneRefs = useMemo(() => {
-    const found = { rightHand: null, leftHand: null, rightFoot: null, leftFoot: null, head: null, palms: {} };
+ const boneRefs = useMemo(() => {
+    const found = { rightHand: null, leftHand: null, rightFoot: null, leftFoot: null, head: null, hold: null };
     let skel = null;
     clone.traverse((obj) => {
       if (obj.isSkinnedMesh && obj.skeleton && !skel) skel = obj.skeleton;
@@ -2171,37 +2172,7 @@ function GLBPlayer({ playerId, color, number, isSelected, onClick, facing = 0, r
       else if (!found.leftFoot && (nm.includes('leftfoot') || nm.includes('lefttoe'))) found.leftFoot = obj;
       else if (!found.head && nm.endsWith('head')) found.head = obj;
     });
-
-    if (skel) {
-      skel.pose();
-      clone.updateMatrixWorld(true);
-      for (const [side, hand] of [['Right', found.rightHand], ['Left', found.leftHand]]) {
-        if (!hand) continue;
-        let mid = null;
-        hand.traverse((c) => {
-          if (mid || !c.isBone) return;
-          const cn = (c.name || '').toLowerCase();
-          if (cn.includes('handmiddle1') || cn.includes('middle1')) mid = c;
-        });
-        if (!mid) mid = hand.children.find((c) => c.isBone);
-        if (!mid) continue;
-
-        const handP = hand.getWorldPosition(new THREE.Vector3());
-        const midP = mid.getWorldPosition(new THREE.Vector3());
-        const finger = midP.clone().sub(handP).normalize();
-
-        // Normal de palma en bind pose (hacia abajo, ortogonalizada respecto a los dedos)
-        const n = new THREE.Vector3(0, -1, 0);
-        n.addScaledVector(finger, -n.dot(finger)).normalize();
-
-        const inv = hand.matrixWorld.clone().invert();
-        found.palms[side] = {
-          hand,
-          pLocal: handP.clone().lerp(midP, PALM_T).applyMatrix4(inv),
-          nLocal: n.clone().transformDirection(inv).multiplyScalar(PALM_SIGN).normalize(),
-        };
-      }
-    }
+    if (skel) found.hold = calibrateHoldRig(clone, skel);
     return found;
   }, [clone]);
 
@@ -2403,50 +2374,56 @@ function GLBPlayer({ playerId, color, number, isSelected, onClick, facing = 0, r
       fwdX = Math.sin(facing || 0);
       fwdZ = Math.cos(facing || 0);
     }
-    // Anclaje anatómico directo al triángulo interno (Manos -> Cabeza/Pecho) + compensación de velocidad de 1 frame
-    const chestX = hd.x;
-    const chestY = hd.y - 0.35; // altura aproximada del esternón/pecho respecto a la cabeza
-    const chestZ = hd.z;
-    let inX = chestX - midH.x;
-    let inY = chestY - midH.y;
-    let inZ = chestZ - midH.z;
-    const inLen = Math.hypot(inX, inY, inZ);
-    if (inLen > 1e-3) {
-      inX /= inLen;
-      inY /= inLen;
-      inZ /= inLen;
+    // Resolver agarre palmar calibrado (superficie de palma + normal + anti-torso) en este mismo frame
+    const pmNow = PLAYBACK_MASTER;
+    const isHolder = pmNow.active && pmNow.ball.mode === 'HOLD' && pmNow.ball.owner === playerId;
+    const holdAge = isHolder ? Math.max(0, pmNow.T - (pmNow.ball.enterT || 0)) : 0;
+    const outBones = PLAYER_BONES_WORLD[playerId] || {};
+
+    if (boneRefs.hold && solveHold(boneRefs.hold, BALL_RADIUS_WORLD, holdAge, outBones, palmsBall)) {
+      if (outBones.ballOnR) ballR.copy(outBones.ballOnR);
+      else if (rightHand) ballR.set(rh.x + fwdX * 0.18, Math.max(0.24, rh.y + 0.08), rh.z + fwdZ * 0.18);
+      else ballR.copy(palmsBall);
+    } else {
+      palmsBall.set(midH.x, Math.max(0.24, midH.y + 0.10), midH.z);
+      if (rightHand) ballR.set(rh.x + fwdX * 0.18, Math.max(0.24, rh.y + 0.08), rh.z + fwdZ * 0.18);
+      else ballR.copy(palmsBall);
     }
-    // Empujar el balón 13cm hacia el pecho/antebrazos (nunca hacia el dorso) y 11cm hacia arriba de las palmas
-    const targetPx = midH.x + inX * 0.13;
-    const targetPy = Math.max(0.24, midH.y + inY * 0.13 + 0.11);
-    const targetPz = midH.z + inZ * 0.13;
 
-    // Compensar el desfase de 1 frame entre useFrame y requestAnimationFrame
-    const prevP = PLAYER_BONES_WORLD[playerId]?.palmsBall;
-    const vx = prevP ? (targetPx - prevP[0]) * 0.85 : 0;
-    const vy = prevP ? (targetPy - prevP[1]) * 0.85 : 0;
-    const vz = prevP ? (targetPz - prevP[2]) * 0.85 : 0;
+    // Sincronización directa sin retraso de 1 frame + telemetría QA mientras este jugador retiene el balón
+    if (isHolder) {
+      const targetHold = pmNow.ball.bone === 'rightHand' ? ballR : palmsBall;
+      const b = Math.min(1, holdAge / HOLD_TUNE.BLEND);
+      const blend = b * b * (3 - 2 * b);
+      const ep = pmNow.ball.entryPos || [targetHold.x, targetHold.y, targetHold.z];
+      pmNow.ball.pos = [
+        ep[0] + (targetHold.x - ep[0]) * blend,
+        Math.max(0.24, ep[1] + (targetHold.y - ep[1]) * blend),
+        ep[2] + (targetHold.z - ep[2]) * blend,
+      ];
+      HOLD_QA.frames++;
+      if (outBones.palmR && outBones.normR) {
+        const dx = targetHold.x - outBones.palmR.x;
+        const dy = targetHold.y - outBones.palmR.y;
+        const dz = targetHold.z - outBones.palmR.z;
+        if (outBones.normR.x * dx + outBones.normR.y * dy + outBones.normR.z * dz < 0) HOLD_QA.back++;
+      }
+    }
 
-    palmsBall.set(
-      targetPx + vx,
-      Math.max(0.24, targetPy + vy),
-      targetPz + vz
-    );
-    if (rightHand) ballR.set(rh.x + fwdX * 0.18, Math.max(0.24, rh.y + 0.08), rh.z + fwdZ * 0.18);
-    else ballR.copy(palmsBall);
     const hasR = !!rightHand;
     const act = playState.current.action;
     const dur = act?.getClip()?.duration || 1;
     const progress = act ? Math.min(1, Math.max(0, act.time / dur)) : 0;
 
     PLAYER_BONES_WORLD[playerId] = {
+      ...outBones,
       key: playState.current.key || animation || 'idle',
       progress,
       rightHand: rightHand ? [rh.x, rh.y, rh.z] : null,
       leftHand: leftHand ? [lh.x, lh.y, lh.z] : null,
-      handsMid: (rightHand || leftHand) ? [palmsBall.x, palmsBall.y, palmsBall.z] : null,
-      palmsBall: (rightHand || leftHand) ? [palmsBall.x, palmsBall.y, palmsBall.z] : null,
-      ballOnR: hasR ? [ballR.x, ballR.y, ballR.z] : (rightHand ? [rh.x, rh.y, rh.z] : null),
+      handsMid: [midH.x, midH.y, midH.z],
+      palmsBall: [palmsBall.x, palmsBall.y, palmsBall.z],
+      ballR: hasR ? [ballR.x, ballR.y, ballR.z] : null,
       rightFoot: rightFoot ? [rf.x, rf.y, rf.z] : null,
       leftFoot: leftFoot ? [lf.x, lf.y, lf.z] : null,
       head: head ? [hd.x, hd.y, hd.z] : null,
@@ -4508,24 +4485,19 @@ export default function App() {
       if (piece) {
         const pKey = `${seg.i}:${piece.type}:${piece.t0}`;
         if (pKey !== ballState.pieceKey) {
-          ballState.pieceKey = pKey;
-          ballState.entryWorld = [...ballState.lastWorld];
-          ballState.enterT = T;
-        }
-
-        let targetW = ballState.lastWorld;
-        if (piece.type === 'HOLD') {
-      const bData = PLAYER_BONES_WORLD[piece.owner];
-      const boneVec = bData?.[piece.bone] || bData?.handsMid;
-      if (boneVec) {
-        const blend = smooth(clamp01((T - ballState.enterT) / 0.04));
-        targetW = [
-          lerp(ballState.entryWorld[0], boneVec[0], blend),
-          lerp(ballState.entryWorld[1], Math.max(0.24, boneVec[1]), blend),
-          lerp(ballState.entryWorld[2], boneVec[2], blend),
-        ];
+      ballState.pieceKey = pKey;
+      ballState.entryWorld = [...ballState.lastWorld];
+      ballState.enterT = T;
+      if (piece.type === 'HOLD') {
+        PLAYBACK_MASTER.ball.enterT = T;
+        PLAYBACK_MASTER.ball.entryPos = [...ballState.lastWorld];
+        PLAYBACK_MASTER.ball.bone = piece.bone || 'handsMid';
       }
-    
+    }
+
+    let targetW = ballState.lastWorld;
+    if (piece.type === 'HOLD') {
+      targetW = PLAYBACK_MASTER.ball.pos || ballState.lastWorld;
     } else if (piece.type === 'FLIGHT') {
       const u = clamp01((localT - piece.t0) / Math.max(0.05, piece.t1 - piece.t0));
       const a = ballState.entryWorld;
@@ -4536,14 +4508,14 @@ export default function App() {
       const y = 0.24 + (a[1] - 0.24) * (1 - u) + (piece.air ? Math.sin(Math.PI * u) * arc : 0);
       targetW = [lerp(a[0], b[0], horiz), y, lerp(a[2], b[2], horiz)];
     } else {
-          targetW = toWorldField(piece.pos);
-          targetW[1] = 0.24;
-        }
+      targetW = toWorldField(piece.pos);
+      targetW[1] = 0.24;
+    }
 
-        ballState.lastWorld = targetW;
-        PLAYBACK_MASTER.ball.pos = targetW;
-        PLAYBACK_MASTER.ball.mode = piece.type;
-        PLAYBACK_MASTER.ball.owner = piece.owner || null;
+    ballState.lastWorld = targetW;
+    if (piece.type !== 'HOLD') PLAYBACK_MASTER.ball.pos = targetW;
+    PLAYBACK_MASTER.ball.mode = piece.type;
+    PLAYBACK_MASTER.ball.owner = piece.owner || null;
       }
 
       // 3. Interpolar desplazamiento táctico (x, y) y orientación de los jugadores
