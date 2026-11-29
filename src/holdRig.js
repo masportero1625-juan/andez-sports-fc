@@ -7,7 +7,7 @@ export const HOLD_TUNE = {
   UP_ASSIST: 0.12,  // mantiene las palmas orientadas hacia arriba durante todo el arco de subida
   TORSO_K: 0.26,    // radio de torso ajustado para evitar empuje brusco cuando el arquero está inclinado
   BODY_RAMP: 0.55,  // activa el anti-torso recién cuando el arquero ya enderezó el tronco
-  BLEND: 0.06,      // acople inmediato al contacto sin arrastrar el balón desde el césped
+  BLEND: 0.0,      // acople inmediato al contacto sin arrastrar el balón desde el césped
 };
 
 export const HOLDLIVE = {
@@ -126,7 +126,7 @@ export function solveHold(h, ballR, age, out, center) {
       }
     }
   }
-  center.y = Math.max(ballR, center.y);
+  center.y = Math.max(0.24, center.y);
   return true;
 }
 
