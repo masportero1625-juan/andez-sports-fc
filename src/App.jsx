@@ -2403,20 +2403,35 @@ function GLBPlayer({ playerId, color, number, isSelected, onClick, facing = 0, r
       fwdX = Math.sin(facing || 0);
       fwdZ = Math.cos(facing || 0);
     }
-    // Socket en espacio local del hueso de la mano (gira solidario con las palmas, nunca pasa al dorso)
-    if (rightHand && leftHand) {
-      palmsBall.set(0.02, 0.10, 0.06);
-      rightHand.localToWorld(palmsBall);
-      palmsBall.lerp(lh, 0.45);
-      palmsBall.y = Math.max(0.24, palmsBall.y);
-    } else if (rightHand) {
-      palmsBall.set(0.02, 0.10, 0.06);
-      rightHand.localToWorld(palmsBall);
-      palmsBall.y = Math.max(0.24, palmsBall.y);
-    } else {
-      palmsBall.copy(midH);
-      palmsBall.y = Math.max(0.24, palmsBall.y + 0.10);
+    // Anclaje anatómico directo al triángulo interno (Manos -> Cabeza/Pecho) + compensación de velocidad de 1 frame
+    const chestX = hd.x;
+    const chestY = hd.y - 0.35; // altura aproximada del esternón/pecho respecto a la cabeza
+    const chestZ = hd.z;
+    let inX = chestX - midH.x;
+    let inY = chestY - midH.y;
+    let inZ = chestZ - midH.z;
+    const inLen = Math.hypot(inX, inY, inZ);
+    if (inLen > 1e-3) {
+      inX /= inLen;
+      inY /= inLen;
+      inZ /= inLen;
     }
+    // Empujar el balón 13cm hacia el pecho/antebrazos (nunca hacia el dorso) y 11cm hacia arriba de las palmas
+    const targetPx = midH.x + inX * 0.13;
+    const targetPy = Math.max(0.24, midH.y + inY * 0.13 + 0.11);
+    const targetPz = midH.z + inZ * 0.13;
+
+    // Compensar el desfase de 1 frame entre useFrame y requestAnimationFrame
+    const prevP = PLAYER_BONES_WORLD[playerId]?.palmsBall;
+    const vx = prevP ? (targetPx - prevP[0]) * 0.85 : 0;
+    const vy = prevP ? (targetPy - prevP[1]) * 0.85 : 0;
+    const vz = prevP ? (targetPz - prevP[2]) * 0.85 : 0;
+
+    palmsBall.set(
+      targetPx + vx,
+      Math.max(0.24, targetPy + vy),
+      targetPz + vz
+    );
     if (rightHand) ballR.set(rh.x + fwdX * 0.18, Math.max(0.24, rh.y + 0.08), rh.z + fwdZ * 0.18);
     else ballR.copy(palmsBall);
     const hasR = !!rightHand;
