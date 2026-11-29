@@ -2408,15 +2408,9 @@ function GLBPlayer({ playerId, color, number, isSelected, onClick, facing = 0, r
       Math.max(0.24, midH.y + 0.13),
       midH.z + fwdZ * 0.20
     );
-    palmsBall.set(
-      midH.x + fwdX * 0.21,
-      Math.max(0.24, midH.y + 0.11),
-      midH.z + fwdZ * 0.21
-    );
     if (rightHand) ballR.set(rh.x + fwdX * 0.18, Math.max(0.24, rh.y + 0.08), rh.z + fwdZ * 0.18);
     else ballR.copy(palmsBall);
     const hasR = !!rightHand;
-
     const act = playState.current.action;
     const dur = act?.getClip()?.duration || 1;
     const progress = act ? Math.min(1, Math.max(0, act.time / dur)) : 0;
@@ -4495,21 +4489,20 @@ export default function App() {
           ballState.enterT = T;
         }
 
+        let targetW = ballState.lastWorld;
         if (piece.type === 'HOLD') {
       const bData = PLAYER_BONES_WORLD[piece.owner];
-      const isTwoHands = piece.bone === 'handsMid' || piece.bone === 'palmsBall';
-      const boneVec = isTwoHands
-        ? (bData?.palmsBall || bData?.handsMid)
-        : (bData?.[piece.bone] || bData?.palmsBall || bData?.handsMid);
+      const boneVec = bData?.[piece.bone] || bData?.handsMid;
       if (boneVec) {
+        const blend = smooth(clamp01((T - ballState.enterT) / 0.04));
         targetW = [
-          boneVec[0],
-          Math.max(0.24, boneVec[1]),
-          boneVec[2],
+          lerp(ballState.entryWorld[0], boneVec[0], blend),
+          lerp(ballState.entryWorld[1], Math.max(0.24, boneVec[1]), blend),
+          lerp(ballState.entryWorld[2], boneVec[2], blend),
         ];
       }
+    
     } else if (piece.type === 'FLIGHT') {
-        } else if (piece.type === 'FLIGHT') {
           const u = clamp01((localT - piece.t0) / Math.max(0.05, piece.t1 - piece.t0));
           const a = ballState.entryWorld;
       const b = toWorldField(piece.to);
