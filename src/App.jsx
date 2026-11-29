@@ -2386,21 +2386,29 @@ function GLBPlayer({ playerId, color, number, isSelected, onClick, facing = 0, r
     else if (rightHand) midH.copy(rh);
     else if (leftHand) midH.copy(lh);
 
-    // Posición biomecánica limpia sobre las palmas (evita que gire hacia el dorso al subir)
-    const fwdX = Math.sin(facing || 0);
-    const fwdZ = Math.cos(facing || 0);
-    palmsBall.set(
-      midH.x + fwdX * 0.11,
-      Math.max(0.24, midH.y + 0.19),
-      midH.z + fwdZ * 0.11
-    );
-    if (rightHand) ballR.set(rh.x + fwdX * 0.10, Math.max(0.24, rh.y + 0.16), rh.z + fwdZ * 0.10);
-    else ballR.copy(palmsBall);
-    const hasR = !!rightHand;
-
     if (rightFoot) rightFoot.getWorldPosition(rf);
     if (leftFoot) leftFoot.getWorldPosition(lf);
     if (head) head.getWorldPosition(hd);
+
+    // Anclaje geométrico vivo (cabeza -> centro entre manos) desacoplado del giro de muñecas
+    let fwdX = midH.x - hd.x;
+    let fwdZ = midH.z - hd.z;
+    const fwdLen = Math.hypot(fwdX, fwdZ);
+    if (fwdLen > 1e-3) {
+      fwdX /= fwdLen;
+      fwdZ /= fwdLen;
+    } else {
+      fwdX = Math.sin(facing || 0);
+      fwdZ = Math.cos(facing || 0);
+    }
+    palmsBall.set(
+      midH.x + fwdX * 0.21,
+      Math.max(0.24, midH.y + 0.11),
+      midH.z + fwdZ * 0.21
+    );
+    if (rightHand) ballR.set(rh.x + fwdX * 0.18, Math.max(0.24, rh.y + 0.08), rh.z + fwdZ * 0.18);
+    else ballR.copy(palmsBall);
+    const hasR = !!rightHand;
 
     const act = playState.current.action;
     const dur = act?.getClip()?.duration || 1;
