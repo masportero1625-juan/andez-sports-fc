@@ -2403,11 +2403,20 @@ function GLBPlayer({ playerId, color, number, isSelected, onClick, facing = 0, r
       fwdX = Math.sin(facing || 0);
       fwdZ = Math.cos(facing || 0);
     }
-    palmsBall.set(
-      midH.x - fwdX * 0.06,
-      Math.max(0.24, midH.y + 0.14),
-      midH.z - fwdZ * 0.06
-    );
+    // Socket en espacio local del hueso de la mano (gira solidario con las palmas, nunca pasa al dorso)
+    if (rightHand && leftHand) {
+      palmsBall.set(0.02, 0.10, 0.06);
+      rightHand.localToWorld(palmsBall);
+      palmsBall.lerp(lh, 0.45);
+      palmsBall.y = Math.max(0.24, palmsBall.y);
+    } else if (rightHand) {
+      palmsBall.set(0.02, 0.10, 0.06);
+      rightHand.localToWorld(palmsBall);
+      palmsBall.y = Math.max(0.24, palmsBall.y);
+    } else {
+      palmsBall.copy(midH);
+      palmsBall.y = Math.max(0.24, palmsBall.y + 0.10);
+    }
     if (rightHand) ballR.set(rh.x + fwdX * 0.18, Math.max(0.24, rh.y + 0.08), rh.z + fwdZ * 0.18);
     else ballR.copy(palmsBall);
     const hasR = !!rightHand;
@@ -4505,26 +4514,11 @@ export default function App() {
     } else if (piece.type === 'FLIGHT') {
       const u = clamp01((localT - piece.t0) / Math.max(0.05, piece.t1 - piece.t0));
       const a = ballState.entryWorld;
-      let b = toWorldField(piece.to);
-      const pIdx = seg.ball.indexOf(piece);
-      const nextP = pIdx >= 0 ? seg.ball[pIdx + 1] : null;
-      if (nextP && nextP.type === 'HOLD') {
-        const nbData = PLAYER_BONES_WORLD[nextP.owner];
-        const nVec = nbData?.[nextP.bone] || nbData?.palmsBall || nbData?.handsMid;
-        if (nVec) {
-          const homeW = smooth(clamp01((u - 0.55) / 0.45));
-          b = [
-            lerp(b[0], nVec[0], homeW),
-            lerp(0.24, Math.max(0.24, nVec[1]), homeW),
-            lerp(b[2], nVec[2], homeW),
-          ];
-        }
-      }
+      const b = toWorldField(piece.to);
       const dist = Math.hypot(b[0] - a[0], b[2] - a[2]);
       const arc = piece.air ? Math.min(3.2, Math.max(0.7, dist * 0.18)) : 0;
       const horiz = piece.air ? u : u * (2 - u) * 0.15 + u * 0.85;
-      const baseEndY = (nextP && nextP.type === 'HOLD') ? b[1] : 0.24;
-      const y = baseEndY + (a[1] - baseEndY) * (1 - u) + (piece.air ? Math.sin(Math.PI * u) * arc : 0);
+      const y = 0.24 + (a[1] - 0.24) * (1 - u) + (piece.air ? Math.sin(Math.PI * u) * arc : 0);
       targetW = [lerp(a[0], b[0], horiz), y, lerp(a[2], b[2], horiz)];
     } else {
           targetW = toWorldField(piece.pos);
