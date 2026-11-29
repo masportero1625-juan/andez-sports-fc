@@ -2390,9 +2390,11 @@ function GLBPlayer({ playerId, color, number, isSelected, onClick, facing = 0, r
     if (leftFoot) leftFoot.getWorldPosition(lf);
     if (head) head.getWorldPosition(hd);
 
-    // Anclaje geométrico vivo (cabeza -> centro entre manos) desacoplado del giro de muñecas
-    let fwdX = midH.x - hd.x;
-    let fwdZ = midH.z - hd.z;
+    // Anclaje geométrico vivo (base de pies -> centro entre manos), estable incluso agachado
+    const baseX = (rightFoot && leftFoot) ? (rf.x + lf.x) * 0.5 : hd.x;
+    const baseZ = (rightFoot && leftFoot) ? (rf.z + lf.z) * 0.5 : hd.z;
+    let fwdX = midH.x - baseX;
+    let fwdZ = midH.z - baseZ;
     const fwdLen = Math.hypot(fwdX, fwdZ);
     if (fwdLen > 1e-3) {
       fwdX /= fwdLen;
@@ -2401,6 +2403,11 @@ function GLBPlayer({ playerId, color, number, isSelected, onClick, facing = 0, r
       fwdX = Math.sin(facing || 0);
       fwdZ = Math.cos(facing || 0);
     }
+    palmsBall.set(
+      midH.x + fwdX * 0.20,
+      Math.max(0.24, midH.y + 0.13),
+      midH.z + fwdZ * 0.20
+    );
     palmsBall.set(
       midH.x + fwdX * 0.21,
       Math.max(0.24, midH.y + 0.11),
