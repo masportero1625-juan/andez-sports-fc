@@ -4488,18 +4488,20 @@ export default function App() {
           ballState.enterT = T;
         }
 
-        let targetW = ballState.lastWorld;
         if (piece.type === 'HOLD') {
-          const bData = PLAYER_BONES_WORLD[piece.owner];
-          const boneVec = bData?.[piece.bone] || bData?.handsMid;
-          if (boneVec) {
-            const blend = smooth(clamp01((T - ballState.enterT) / 0.12));
-            targetW = [
-              lerp(ballState.entryWorld[0], boneVec[0], blend),
-              lerp(ballState.entryWorld[1], Math.max(0.24, boneVec[1]), blend),
-              lerp(ballState.entryWorld[2], boneVec[2], blend),
-            ];
-          }
+      const bData = PLAYER_BONES_WORLD[piece.owner];
+      const isTwoHands = piece.bone === 'handsMid' || piece.bone === 'palmsBall';
+      const boneVec = isTwoHands
+        ? (bData?.palmsBall || bData?.handsMid)
+        : (bData?.[piece.bone] || bData?.palmsBall || bData?.handsMid);
+      if (boneVec) {
+        targetW = [
+          boneVec[0],
+          Math.max(0.24, boneVec[1]),
+          boneVec[2],
+        ];
+      }
+    } else if (piece.type === 'FLIGHT') {
         } else if (piece.type === 'FLIGHT') {
           const u = clamp01((localT - piece.t0) / Math.max(0.05, piece.t1 - piece.t0));
           const a = ballState.entryWorld;
