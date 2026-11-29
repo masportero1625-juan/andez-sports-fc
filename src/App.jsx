@@ -2053,7 +2053,7 @@ function compileTacticalTimeline(frames) {
         heldBone && passer
           ? { type: 'HOLD', owner: passer.id, bone: heldBone, t0: 0, t1: tRel }
           : { type: 'REST', pos: bA, t0: 0, t1: tRel },
-        { type: 'FLIGHT', from: bA, to: bB, air: isAir, t0: tRel, t1: tArr, passer: passer?.id, receiver: receiver?.id || null },
+        { type: 'FLIGHT', from: bA, to: bB, air: isAir, t0: tRel, t1: tArr, passer: passer?.id },
         receiver && mR.kind === 'catch' && mR.holdBone
           ? { type: 'HOLD', owner: receiver.id, bone: mR.holdBone, t0: tArr, t1: seg.dur }
           : { type: 'REST', pos: bB, t0: tArr, t1: seg.dur },
@@ -2386,29 +2386,17 @@ function GLBPlayer({ playerId, color, number, isSelected, onClick, facing = 0, r
     else if (rightHand) midH.copy(rh);
     else if (leftHand) midH.copy(lh);
 
-    // Cálculo en vivo de sockets de palmas (centro de palma + normal * radio del balón)
-    let hasR = false;
-    let hasL = false;
-    if (palms?.Right) {
-      const s = palms.Right;
-      s.hand.localToWorld(palmP.copy(s.pLocal));
-      palmN.copy(s.nLocal).transformDirection(s.hand.matrixWorld).normalize();
-      if (UP_ASSIST > 0) palmN.lerp(palmUp, UP_ASSIST).normalize();
-      ballR.copy(palmP).addScaledVector(palmN, BALL_RADIUS_WORLD);
-      hasR = true;
-    }
-    if (palms?.Left) {
-      const s = palms.Left;
-      s.hand.localToWorld(palmP.copy(s.pLocal));
-      palmN.copy(s.nLocal).transformDirection(s.hand.matrixWorld).normalize();
-      if (UP_ASSIST > 0) palmN.lerp(palmUp, UP_ASSIST).normalize();
-      ballL.copy(palmP).addScaledVector(palmN, BALL_RADIUS_WORLD);
-      hasL = true;
-    }
-    if (hasR && hasL) palmsBall.addVectors(ballR, ballL).multiplyScalar(0.5);
-    else if (hasR) palmsBall.copy(ballR);
-    else if (hasL) palmsBall.copy(ballL);
-    else palmsBall.copy(midH);
+    // Posición biomecánica limpia sobre las palmas (evita que gire hacia el dorso al subir)
+    const fwdX = Math.sin(facing || 0);
+    const fwdZ = Math.cos(facing || 0);
+    palmsBall.set(
+      midH.x + fwdX * 0.11,
+      Math.max(0.24, midH.y + 0.19),
+      midH.z + fwdZ * 0.11
+    );
+    if (rightHand) ballR.set(rh.x + fwdX * 0.10, Math.max(0.24, rh.y + 0.16), rh.z + fwdZ * 0.10);
+    else ballR.copy(palmsBall);
+    const hasR = !!rightHand;
 
     if (rightFoot) rightFoot.getWorldPosition(rf);
     if (leftFoot) leftFoot.getWorldPosition(lf);
@@ -4508,17 +4496,10 @@ export default function App() {
           const u = clamp01((localT - piece.t0) / Math.max(0.05, piece.t1 - piece.t0));
           const a = ballState.entryWorld;
       const b = toWorldField(piece.to);
-      const livePalm = piece.receiver ? PLAYER_BONES_WORLD[piece.receiver]?.palmsBall : null;
-      if (livePalm && u > 0.7) {
-        const blend = (u - 0.7) / 0.3;
-        b[0] = lerp(b[0], livePalm[0], blend);
-        b[1] = lerp(b[1], livePalm[1], blend);
-        b[2] = lerp(b[2], livePalm[2], blend);
-      }
       const dist = Math.hypot(b[0] - a[0], b[2] - a[2]);
       const arc = piece.air ? Math.min(3.2, Math.max(0.7, dist * 0.18)) : 0;
-      const horiz = u;
-      const y = b[1] + (a[1] - b[1]) * (1 - u) + (piece.air ? Math.sin(Math.PI * u) * arc : 0);
+      const horiz = piece.air ? u : u * (2 - u) * 0.15 + u * 0.85;
+      const y = 0.24 + (a[1] - 0.24) * (1 - u) + (piece.air ? Math.sin(Math.PI * u) * arc : 0);
       targetW = [lerp(a[0], b[0], horiz), y, lerp(a[2], b[2], horiz)];
     } else {
           targetW = toWorldField(piece.pos);
