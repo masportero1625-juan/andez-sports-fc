@@ -4501,7 +4501,11 @@ export default function App() {
     } else if (piece.type === 'FLIGHT') {
       const u = clamp01((localT - piece.t0) / Math.max(0.05, piece.t1 - piece.t0));
       const a = ballState.entryWorld;
-      const b = toWorldField(piece.to);
+      const bBase = toWorldField(piece.to);
+      const nextHold = seg.ballPieces?.find((p) => p.type === 'HOLD' && p.t0 >= piece.t1 - 0.05);
+      const rxId = piece.toOwner || piece.receiverId || piece.targetId || nextHold?.owner;
+      const livePalms = !piece.air && rxId ? PLAYER_BONES_WORLD[rxId]?.palmsBall : null;
+      const b = livePalms ? [livePalms[0], 0.24, livePalms[2]] : bBase;
       const dist = Math.hypot(b[0] - a[0], b[2] - a[2]);
       const arc = piece.air ? Math.min(3.2, Math.max(0.7, dist * 0.18)) : 0;
       const horiz = piece.air ? u : u * (2 - u) * 0.15 + u * 0.85;
