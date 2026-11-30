@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 
 export const HOLD_TUNE = {
-  PALM_ADVANCE: 0.14, // metros hacia las palmas/dedos desde el centro de las muñecas (0.14m = centro de palmas)
-  PALM_LIFT: 0.04,    // leve elevación para que el balón quede abrazado dentro de los guantes
-  TORSO_K: 0.25,      // radio de protección del pecho
-  BODY_RAMP: 0.45,    // transición suave hacia el pecho al incorporarse
-  BLEND: 0.0,         // cero rebote al contacto
+  PALM_FORWARD: 0.16, // 16 cm hacia adelante desde las muñecas -> centro exacto de las palmas
+  PALM_LIFT: 0.06,    // 6 cm hacia arriba -> apoyado sobre las palmas abiertas
+  TORSO_K: 0.25,
+  BODY_RAMP: 0.45,
+  BLEND: 0.0,
 };
 
 export const HOLDLIVE = {
@@ -42,9 +42,7 @@ export function calibrateHoldRig(root, skeleton) {
   for (const side of ['Right', 'Left']) {
     const hand = findBoneFlex(root, side + 'Hand', ['thumb', 'index', 'middle', 'ring', 'pinky']);
     if (!hand) continue;
-    const mid = findBoneFlex(root, side + 'HandMiddle1') ?? hand.children.find((c) => c.isBone);
-    const forearm = findBoneFlex(root, side + 'ForeArm');
-    palms[side] = { hand, mid, forearm };
+    palms[side] = { hand };
   }
 
   const hips = findBoneFlex(root, 'Hips');
@@ -53,48 +51,42 @@ export function calibrateHoldRig(root, skeleton) {
   const rA = findBoneFlex(root, 'RightArm');
   const shoulder = lA && rA ? wp(lA).distanceTo(wp(rA)) : 0;
 
-  return { palms, hips, neck, torsoR: HOLD_TUNE.TORSO_K * shoulder };
+  return { root, palms, hips, neck, torsoR: HOLD_TUNE.TORSO_K * shoulder };
 }
 
 const _hR = new THREE.Vector3();
 const _hL = new THREE.Vector3();
-const _dirR = new THREE.Vector3();
-const _dirL = new THREE.Vector3();
-const _tmp = new THREE.Vector3();
+const _fwd = new THREE.Vector3();
 const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
 const _q = new THREE.Vector3();
 const _ab = new THREE.Vector3();
 
-function handPalmPoint(s, outPos, outDir) {
-  s.hand.getWorldPosition(outPos);
-  if (s.mid) {
-    s.mid.getWorldPosition(_tmp);
-    outDir.copy(_tmp).sub(outPos);
-  } else if (s.forearm) {
-    s.forearm.getWorldPosition(_tmp);
-    outDir.copy(outPos).sub(_tmp);
-  } else {
-    outDir.set(0, 0, 1);
-  }
-  if (outDir.lengthSq() > 1e-6) outDir.normalize();
-  outPos.addScaledVector(outDir, HOLD_TUNE.PALM_ADVANCE);
-  outPos.y += HOLD_TUNE.PALM_LIFT;
-}
-
 export function solveHold(h, ballR, age, out, center) {
   if (!h?.palms?.Right || !h?.palms?.Left) return false;
 
-  handPalmPoint(h.palms.Right, _hR, _dirR);
-  handPalmPoint(h.palms.Left, _hL, _dirL);
+  h.palms.Right.hand.getWorldPosition(_hR);
+  h.palms.Left.hand.getWorldPosition(_hL);
+
+  // Dirección horizontal hacia donde mira el arquero (nunca da tirones ni saltos)
+  if (h.root) {
+    h.root.getWorldDirection(_fwd);
+    _fwd.y = 0;
+    if (_fwd.lengthSq() > 1e-6) _fwd.normalize();
+    else _fwd.set(0, 0, 1);
+  } else {
+    _fwd.set(0, 0, 1);
+  }
 
   center.copy(_hR).add(_hL).multiplyScalar(0.5);
+  center.addScaledVector(_fwd, HOLD_TUNE.PALM_FORWARD);
+  center.y += HOLD_TUNE.PALM_LIFT;
 
   if (out) {
-    (out.palmR ??= new THREE.Vector3()).copy(_hR);
-    (out.palmL ??= new THREE.Vector3()).copy(_hL);
-    (out.ballOnR ??= new THREE.Vector3()).copy(_hR);
-    (out.ballOnL ??= new THREE.Vector3()).copy(_hL);
+    (out.palmR ??= new THREE.Vector3()).copy(_hR).addScaledVector(_fwd, HOLD_TUNE.PALM_FORWARD);
+    (out.palmL ??= new THREE.Vector3()).copy(_hL).addScaledVector(_fwd, HOLD_TUNE.PALM_FORWARD);
+    (out.ballOnR ??= new THREE.Vector3()).copy(out.palmR);
+    (out.ballOnL ??= new THREE.Vector3()).copy(out.palmL);
     if (Array.isArray(out.palmsBall)) {
       out.palmsBall[0] = center.x;
       out.palmsBall[1] = center.y;
