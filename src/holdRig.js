@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 
 export const HOLD_TUNE = {
-  PALM_T: 2.35,     // adelanta el punto de sujeción desde la muñeca hacia el centro de las palmas
-  SKIN: 0.15,       // mantiene el balón pegado a la cara interna de las palmas
+  PALM_T: 1.55,     // adelanta el punto de sujeción desde la muñeca hacia el centro de las palmas
+  SKIN: 0.35,       // mantiene el balón pegado a la cara interna de las palmas
   SIGN: -1,         // normal hacia el interior de las palmas
   UP_ASSIST: 0.14,  // acompaña el giro de las palmas hacia arriba al incorporarse
   TORSO_K: 0.26,    // mantiene el balón abrazado delante del pecho
