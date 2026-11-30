@@ -1,13 +1,11 @@
 import * as THREE from 'three';
 
 export const HOLD_TUNE = {
-  PALM_T: 0.75,     // proyecta el centro del balón ~20cm adelante de la muñeca (centro de las palmas)
-  SKIN: 0.35,       // separación limpia de la superficie interna de los guantes
-  SIGN: -1,         // normal hacia el interior de las palmas
-  UP_ASSIST: 0.14,  // acompaña el giro de las palmas hacia arriba al incorporarse
-  TORSO_K: 0.26,    // mantiene el balón abrazado delante del pecho
-  BODY_RAMP: 0.50,  // transición suave hacia el pecho al enderezarse
-  BLEND: 0.0,       // cero rebote al contacto
+  PALM_ADVANCE: 0.14, // metros hacia las palmas/dedos desde el centro de las muñecas (0.14m = centro de palmas)
+  PALM_LIFT: 0.04,    // leve elevación para que el balón quede abrazado dentro de los guantes
+  TORSO_K: 0.25,      // radio de protección del pecho
+  BODY_RAMP: 0.45,    // transición suave hacia el pecho al incorporarse
+  BLEND: 0.0,         // cero rebote al contacto
 };
 
 export const HOLDLIVE = {
@@ -39,9 +37,6 @@ const wp = (o) => o.getWorldPosition(new THREE.Vector3());
 
 export function calibrateHoldRig(root, skeleton) {
   if (!root || !skeleton) return null;
-  skeleton.pose();
-  root.updateMatrixWorld(true);
-  const T = HOLD_TUNE;
   const palms = {};
 
   for (const side of ['Right', 'Left']) {
@@ -49,38 +44,8 @@ export function calibrateHoldRig(root, skeleton) {
     if (!hand) continue;
     const mid = findBoneFlex(root, side + 'HandMiddle1') ?? hand.children.find((c) => c.isBone);
     const forearm = findBoneFlex(root, side + 'ForeArm');
-
-    const hP = wp(hand);
-    let len = 0.08;
-    let finger = null;
-
-    if (mid) {
-      const mP = wp(mid);
-      len = hP.distanceTo(mP);
-      finger = mP.clone().sub(hP).normalize();
-    } else if (forearm) {
-      const fP = wp(forearm);
-      len = hP.distanceTo(fP) * 0.35;
-      finger = hP.clone().sub(fP).normalize();
-    } else {
-      continue;
-    }
-
-    const mP = hP.clone().addScaledVector(finger, len);
-    const n = new THREE.Vector3(0, -1, 0);
-    n.addScaledVector(finger, -n.dot(finger)).normalize();
-
-    const surf = hP.clone().lerp(mP, T.PALM_T).addScaledVector(n, T.SKIN * len);
-    const inv = hand.matrixWorld.clone().invert();
-
-    palms[side] = {
-      hand,
-      pLocal: surf.applyMatrix4(inv),
-      nLocal: n.clone().transformDirection(inv),
-    };
+    palms[side] = { hand, mid, forearm };
   }
-
-  console.log('[HOLD CALIB]', { right: !!palms.Right, left: !!palms.Left });
 
   const hips = findBoneFlex(root, 'Hips');
   const neck = findBoneFlex(root, 'Neck') ?? findBoneFlex(root, 'Spine2');
@@ -88,50 +53,58 @@ export function calibrateHoldRig(root, skeleton) {
   const rA = findBoneFlex(root, 'RightArm');
   const shoulder = lA && rA ? wp(lA).distanceTo(wp(rA)) : 0;
 
-  return { palms, hips, neck, torsoR: T.TORSO_K * shoulder };
+  return { palms, hips, neck, torsoR: HOLD_TUNE.TORSO_K * shoulder };
 }
-const _p = new THREE.Vector3();
-const _n = new THREE.Vector3();
-const _acc = new THREE.Vector3();
+
+const _hR = new THREE.Vector3();
+const _hL = new THREE.Vector3();
+const _dirR = new THREE.Vector3();
+const _dirL = new THREE.Vector3();
+const _tmp = new THREE.Vector3();
 const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
 const _q = new THREE.Vector3();
 const _ab = new THREE.Vector3();
-const UP = new THREE.Vector3(0, 1, 0);
+
+function handPalmPoint(s, outPos, outDir) {
+  s.hand.getWorldPosition(outPos);
+  if (s.mid) {
+    s.mid.getWorldPosition(_tmp);
+    outDir.copy(_tmp).sub(outPos);
+  } else if (s.forearm) {
+    s.forearm.getWorldPosition(_tmp);
+    outDir.copy(outPos).sub(_tmp);
+  } else {
+    outDir.set(0, 0, 1);
+  }
+  if (outDir.lengthSq() > 1e-6) outDir.normalize();
+  outPos.addScaledVector(outDir, HOLD_TUNE.PALM_ADVANCE);
+  outPos.y += HOLD_TUNE.PALM_LIFT;
+}
 
 export function solveHold(h, ballR, age, out, center) {
-  if (!h) return false;
-  const T = HOLD_TUNE;
-  let k = 0;
-  _acc.set(0, 0, 0);
+  if (!h?.palms?.Right || !h?.palms?.Left) return false;
 
-  for (const side of ['Right', 'Left']) {
-    const s = h.palms[side];
-    if (!s) continue;
-    const key = side[0];
-    const p = s.hand.localToWorld(_p.copy(s.pLocal));
-    const n = _n.copy(s.nLocal).transformDirection(s.hand.matrixWorld).multiplyScalar(T.SIGN).normalize();
-    if (T.UP_ASSIST > 0) n.lerp(UP, T.UP_ASSIST).normalize();
+  handPalmPoint(h.palms.Right, _hR, _dirR);
+  handPalmPoint(h.palms.Left, _hL, _dirL);
 
-    if (out) {
-      (out['palm' + key] ??= new THREE.Vector3()).copy(p);
-      (out['norm' + key] ??= new THREE.Vector3()).copy(n);
+  center.copy(_hR).add(_hL).multiplyScalar(0.5);
+
+  if (out) {
+    (out.palmR ??= new THREE.Vector3()).copy(_hR);
+    (out.palmL ??= new THREE.Vector3()).copy(_hL);
+    (out.ballOnR ??= new THREE.Vector3()).copy(_hR);
+    (out.ballOnL ??= new THREE.Vector3()).copy(_hL);
+    if (Array.isArray(out.palmsBall)) {
+      out.palmsBall[0] = center.x;
+      out.palmsBall[1] = center.y;
+      out.palmsBall[2] = center.z;
     }
-    const c = (out ? (out['ballOn' + key] ??= new THREE.Vector3()) : new THREE.Vector3()).copy(p).addScaledVector(n, ballR);
-    _acc.add(c);
-    k++;
-  }
-  if (!k) return false;
-  center.copy(_acc).multiplyScalar(1 / k);
-  if (out) (out.palmsBall ??= [0, 0, 0]);
-  if (Array.isArray(out?.palmsBall)) {
-    out.palmsBall[0] = center.x;
-    out.palmsBall[1] = center.y;
-    out.palmsBall[2] = center.z;
   }
 
+  // Protección suave anti-torso al incorporarse
   if (h.hips && h.neck && h.torsoR > 0) {
-    const w = smooth(Math.min(1, age / T.BODY_RAMP));
+    const w = smooth(Math.min(1, age / HOLD_TUNE.BODY_RAMP));
     if (w > 0) {
       h.hips.getWorldPosition(_a);
       h.neck.getWorldPosition(_b);
@@ -139,13 +112,14 @@ export function solveHold(h, ballR, age, out, center) {
       const u = THREE.MathUtils.clamp(_q.copy(center).sub(_a).dot(_ab) / (_ab.lengthSq() || 1e-6), 0, 1);
       _q.copy(_a).addScaledVector(_ab, u);
       const d = center.distanceTo(_q);
-      const min = h.torsoR + ballR;
+      const min = h.torsoR + ballR * 0.85;
       if (d < min && d > 1e-5) {
         const pushed = _q.clone().add(center.clone().sub(_q).setLength(min));
         center.lerp(pushed, w);
       }
     }
   }
+
   center.y = Math.max(0.24, center.y);
   return true;
 }
@@ -172,27 +146,11 @@ export function createHoldGizmo(scene) {
   const pR = mk(0x00ff00);
   const pL = mk(0x00ff00);
   const cB = mk(0xff0000);
-  const lR = new THREE.Line(
-    new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
-    new THREE.LineBasicMaterial({ color: 0xffff00, depthTest: false })
-  );
-  const lL = lR.clone();
-  lL.geometry = lR.geometry.clone();
-  [pR, pL, cB, lR, lL].forEach((o) => { o.renderOrder = 999; scene.add(o); });
-
+  [pR, pL, cB].forEach((o) => { o.renderOrder = 999; scene.add(o); });
   return (out, center) => {
     if (!out?.palmR) return;
     pR.position.copy(out.palmR);
     pL.position.copy(out.palmL ?? out.palmR);
     cB.position.copy(center);
-    const seg = (line, p, n) => {
-      const a = line.geometry.attributes.position;
-      a.setXYZ(0, p.x, p.y, p.z);
-      const e = p.clone().addScaledVector(n, 0.25);
-      a.setXYZ(1, e.x, e.y, e.z);
-      a.needsUpdate = true;
-    };
-    seg(lR, out.palmR, out.normR);
-    if (out.palmL) seg(lL, out.palmL, out.normL);
   };
 }
