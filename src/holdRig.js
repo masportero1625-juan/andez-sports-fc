@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 export const HOLD_TUNE = {
-  PALM_T: 2.6,      // proyecta el centro del balón ~20cm adelante de la muñeca (centro de las palmas)
+  PALM_T: 0.75,     // proyecta el centro del balón ~20cm adelante de la muñeca (centro de las palmas)
   SKIN: 0.35,       // separación limpia de la superficie interna de los guantes
   SIGN: -1,         // normal hacia el interior de las palmas
   UP_ASSIST: 0.14,  // acompaña el giro de las palmas hacia arriba al incorporarse
