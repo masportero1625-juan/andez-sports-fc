@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 
 export const HOLD_TUNE = {
-  PALM_T: 1.55,     // adelanta el punto de sujeción desde la muñeca hacia el centro de las palmas
-  SKIN: 0.35,       // mantiene el balón pegado a la cara interna de las palmas
+  PALM_T: 1.25,     // ubica el eje justo a la altura de los nudillos/base de dedos (sin empujar hacia el pecho)
+  SKIN: 0.65,       // separa el balón perpendicularmente hacia el centro real de las palmas/guantes
   SIGN: -1,         // normal hacia el interior de las palmas
-  UP_ASSIST: 0.14,  // acompaña el giro de las palmas hacia arriba al incorporarse
-  TORSO_K: 0.26,    // mantiene el balón abrazado delante del pecho
+  UP_ASSIST: 0.22,  // acompaña el giro de las palmas hacia arriba al incorporarse con el balón embolsado
+  TORSO_K: 0.18,    // evita que el pecho empuje o haga rebotar el balón al agacharse
   BODY_RAMP: 0.50,  // transición suave hacia el pecho al enderezarse
   BLEND: 0.0,       // cero rebote al contacto
 };
