@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 
 export const HOLD_TUNE = {
-  PALM_T: 1.55,     // proyecta el centro del balón hacia los dedos/centro real de las manos (no en las muñecas)
-  SKIN: 0.35,       // separa el balón de la superficie interna para que los guantes lo abracen por fuera
+  PALM_T: 2.6,      // proyecta el centro del balón ~20cm adelante de la muñeca (centro de las palmas)
+  SKIN: 0.35,       // separación limpia de la superficie interna de los guantes
   SIGN: -1,         // normal hacia el interior de las palmas
   UP_ASSIST: 0.14,  // acompaña el giro de las palmas hacia arriba al incorporarse
   TORSO_K: 0.26,    // mantiene el balón abrazado delante del pecho
@@ -23,10 +23,16 @@ export const PLAYER_HOLD_RIGS = new Map();
 export const HOLD_QA = { frames: 0, back: 0 };
 
 const smooth = (x) => x * x * (3 - 2 * x);
-const strip = (n) => (n || '').replace(/^mixamorig[:_]?/i, '');
-const findBone = (root, name) => {
+const findBoneFlex = (root, token, exclude = []) => {
   let f = null;
-  root.traverse((o) => { if (!f && o.isBone && strip(o.name) === name) f = o; });
+  const tok = token.toLowerCase();
+  root.traverse((o) => {
+    if (f || !o.isBone) return;
+    const nm = (o.name || '').toLowerCase();
+    if (!nm.includes(tok)) return;
+    if (exclude.some((ex) => nm.includes(ex))) return;
+    f = o;
+  });
   return f;
 };
 const wp = (o) => o.getWorldPosition(new THREE.Vector3());
@@ -39,15 +45,10 @@ export function calibrateHoldRig(root, skeleton) {
   const palms = {};
 
   for (const side of ['Right', 'Left']) {
-    const hand = findBone(root, side + 'Hand');
-    const mid = findBone(root, side + 'HandMiddle1') ?? hand?.children.find((c) => c.isBone);
-    if (!hand || !mid) continue;
-
-    for (const side of ['Right', 'Left']) {
-    const hand = findBone(root, side + 'Hand');
+    const hand = findBoneFlex(root, side + 'Hand', ['thumb', 'index', 'middle', 'ring', 'pinky']);
     if (!hand) continue;
-    const mid = findBone(root, side + 'HandMiddle1') ?? hand.children.find((c) => c.isBone);
-    const forearm = findBone(root, side + 'ForeArm');
+    const mid = findBoneFlex(root, side + 'HandMiddle1') ?? hand.children.find((c) => c.isBone);
+    const forearm = findBoneFlex(root, side + 'ForeArm');
 
     const hP = wp(hand);
     let len = 0.08;
@@ -77,11 +78,17 @@ export function calibrateHoldRig(root, skeleton) {
       pLocal: surf.applyMatrix4(inv),
       nLocal: n.clone().transformDirection(inv),
     };
-}
+  }
+
+  console.log('[HOLD CALIB]', { right: !!palms.Right, left: !!palms.Left });
+
+  const hips = findBoneFlex(root, 'Hips');
+  const neck = findBoneFlex(root, 'Neck') ?? findBoneFlex(root, 'Spine2');
+  const lA = findBoneFlex(root, 'LeftArm');
+  const rA = findBoneFlex(root, 'RightArm');
   const shoulder = lA && rA ? wp(lA).distanceTo(wp(rA)) : 0;
 
   return { palms, hips, neck, torsoR: T.TORSO_K * shoulder };
-}
 }
 const _p = new THREE.Vector3();
 const _n = new THREE.Vector3();
