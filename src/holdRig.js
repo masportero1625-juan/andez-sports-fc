@@ -8,6 +8,8 @@ export const HOLD_TUNE = {
   TORSO_K: 0.26,    // mantiene el balón abrazado delante del pecho
   BODY_RAMP: 0.50,  // transición suave hacia el pecho al enderezarse
   BLEND: 0.0,       // cero rebote al contacto
+  PALM_OFFSET_R: { x: 0.010, y: 0.026, z: 0.018 }, // ajuste mano derecha (x: lateral, y: hacia dedos, z: hacia palma)
+  PALM_OFFSET_L: { x: -0.010, y: 0.026, z: 0.018 }, // ajuste mano izquierda
 };
 
 export const HOLDLIVE = {
@@ -72,11 +74,16 @@ export function calibrateHoldRig(root, skeleton) {
     const surf = hP.clone().lerp(mP, T.PALM_T).addScaledVector(n, T.SKIN * len);
     const inv = hand.matrixWorld.clone().invert();
 
-    palms[side] = {
-      hand,
-      pLocal: surf.applyMatrix4(inv),
-      nLocal: n.clone().transformDirection(inv),
-    };
+    const off = side === 'Right' ? T.PALM_OFFSET_R : T.PALM_OFFSET_L;
+    let socket = hand.getObjectByName('palmSocket_' + side[0]);
+    if (!socket) {
+      socket = new THREE.Object3D();
+      socket.name = 'palmSocket_' + side[0];
+      hand.add(socket);
+    }
+    socket.position.set(off.x, off.y, off.z);
+
+    palms[side] = { hand, socket, nLocal: n.clone().transformDirection(inv) };
 }
   const shoulder = lA && rA ? wp(lA).distanceTo(wp(rA)) : 0;
 
@@ -102,7 +109,9 @@ export function solveHold(h, ballR, age, out, center) {
     const s = h.palms[side];
     if (!s) continue;
     const key = side[0];
-    const p = s.hand.localToWorld(_p.copy(s.pLocal));
+    const off = side === 'Right' ? T.PALM_OFFSET_R : T.PALM_OFFSET_L;
+    if (s.socket) s.socket.position.set(off.x, off.y, off.z);
+    const p = s.socket ? s.socket.getWorldPosition(_p) : s.hand.localToWorld(_p.copy(s.pLocal));
     const n = _n.copy(s.nLocal).transformDirection(s.hand.matrixWorld).multiplyScalar(T.SIGN).normalize();
     if (T.UP_ASSIST > 0) n.lerp(UP, T.UP_ASSIST).normalize();
 
