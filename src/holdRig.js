@@ -5,7 +5,7 @@ export const HOLD_TUNE = {
   SKIN: 0.35,       // separa el balón de la superficie interna para que los guantes lo abracen por fuera
   SIGN: -1,         // normal hacia el interior de las palmas
   UP_ASSIST: 0.14,  // acompaña el giro de las palmas hacia arriba al incorporarse
-  TORSO_K: 0.26,    // mantiene el balón abrazado delante del pecho
+  TORSO_K: 0.14,    // permite que las manos sostengan el balón adelante sin que el pecho lo empuje hacia las muñecas
   BODY_RAMP: 0.50,  // transición suave hacia el pecho al enderezarse
   BLEND: 0.0,       // cero rebote al contacto
   PALM_OFFSET_R: { x: 0.015, y: 0.168, z: 0.012 }, // ajuste fino final: centra el balón en palmas/dedos arriba y abajo
