@@ -2012,16 +2012,23 @@ function compileTacticalTimeline(frames) {
     if (bA && bB && dBall > 1.5) {
       // ---- TRAMO CON PASE / SAQUE / REMATE ----
       const passer =
-        pA.find((p) => metaOfPose(p.animation).kind === 'release') ||
-        pA.find((p) => p.id === carry) ||
-        nearestTo(pA, bA);
-      const candReceivers = pB.filter((p) => p.id !== passer?.id);
-      const receiver =
-        candReceivers.find((p) => metaOfPose(p.animation).kind === 'catch') ||
-        nearestTo(candReceivers, bB);
+      pA.find((p) => metaOfPose(p.animation).kind === 'release') ||
+      pA.find((p) => p.id === carry) ||
+      nearestTo(pA, bA);
+    const passerB = pB.find((p) => p.id === passer?.id);
+    const releasePose =
+      metaOfPose(passer?.animation).kind === 'release'
+        ? passer.animation
+        : metaOfPose(passerB?.animation).kind === 'release'
+          ? passerB.animation
+          : passer?.animation;
+    const candReceivers = pB.filter((p) => p.id !== passer?.id);
+    const receiver =
+      candReceivers.find((p) => metaOfPose(p.animation).kind === 'catch') ||
+      nearestTo(candReceivers, bB);
 
-      const mP = metaOfPose(passer?.animation);
-      const mR = metaOfPose(receiver?.animation);
+    const mP = metaOfPose(releasePose);
+    const mR = metaOfPose(receiver?.animation);
       const isAir = fB?.ballLob === true;
       const flight = clampV(dBall / (isAir ? 10.5 : 9.2), 0.78, 1.85);
 
@@ -2038,7 +2045,7 @@ function compileTacticalTimeline(frames) {
         const endP = pB.find((q) => q.id === p.id) || p;
         const moveD = dist2(p, endP);
         if (passer && p.id === passer.id) {
-          pushClip(p.id, p.animation || 'short_pass', T + startP);
+          pushClip(p.id, releasePose || 'short_pass', T + startP);
         } else if (receiver && p.id === receiver.id && mR.kind === 'catch') {
           pushClip(p.id, p.animation || 'defensive', T);
           pushClip(p.id, endP.animation, T + startR);
