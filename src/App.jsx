@@ -2395,9 +2395,9 @@ function GLBPlayer({ playerId, color, number, isSelected, onClick, facing = 0, r
       const targetHold = pmNow.ball.bone === 'rightHand' ? ballR : palmsBall;
     const liftK = Math.min(1, Math.max(0, (targetHold.y - 0.55) / 0.45));
     pmNow.ball.pos = [
-      targetHold.x + fwdX * (0.24 * liftK),
-      Math.max(0.24, targetHold.y + 0.09 * liftK),
-      targetHold.z + fwdZ * (0.24 * liftK),
+      targetHold.x + fwdX * (0.31 * liftK),
+      Math.max(0.24, targetHold.y + 0.11 * liftK),
+      targetHold.z + fwdZ * (0.31 * liftK),
     ];
       HOLD_QA.frames++;
       if (outBones.palmR && outBones.normR) {
