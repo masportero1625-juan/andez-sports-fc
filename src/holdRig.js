@@ -7,7 +7,7 @@ export const HOLD_TUNE = {
   UP_ASSIST: 0.14,  // acompaña el giro de las palmas hacia arriba al incorporarse
   TORSO_K: 0.14,    // permite que las manos sostengan el balón adelante sin que el pecho lo empuje hacia las muñecas
   BODY_RAMP: 0.50,  // transición suave hacia el pecho al enderezarse
-  BLEND: 0.0,       // cero rebote al contacto
+  BLEND: 0.001,     // 0.001 = agarre inmediato sin división por cero (NaN)
   PALM_OFFSET_R: { x: 0.015, y: 0.168, z: 0.012 }, // ajuste fino final: centra el balón en palmas/dedos arriba y abajo
   PALM_OFFSET_L: { x: -0.015, y: 0.168, z: 0.012 }, // espejo mano izquierda
 };
