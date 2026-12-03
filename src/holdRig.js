@@ -8,8 +8,8 @@ export const HOLD_TUNE = {
   TORSO_K: 0.26,    // mantiene el balón abrazado delante del pecho
   BODY_RAMP: 0.50,  // transición suave hacia el pecho al enderezarse
   BLEND: 0.0,       // cero rebote al contacto
-  PALM_OFFSET_R: { x: 0.012, y: 0.085, z: 0.005 }, // proyecta el centro del balón al cuenco central de las palmas
-  PALM_OFFSET_L: { x: -0.012, y: 0.085, z: 0.005 }, // espejo mano izquierda
+  PALM_OFFSET_R: { x: 0.015, y: 0.145, z: -0.010 }, // proyecta el balón directamente entre palmas y dedos
+  PALM_OFFSET_L: { x: -0.015, y: 0.145, z: -0.010 }, // espejo mano izquierda
 };
 
 export const HOLDLIVE = {
