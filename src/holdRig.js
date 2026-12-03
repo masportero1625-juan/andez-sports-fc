@@ -119,7 +119,7 @@ export function solveHold(h, ballR, age, out, center) {
       (out['palm' + key] ??= new THREE.Vector3()).copy(p);
       (out['norm' + key] ??= new THREE.Vector3()).copy(n);
     }
-    const c = (out ? (out['ballOn' + key] ??= new THREE.Vector3()) : new THREE.Vector3()).copy(p).addScaledVector(n, ballR);
+    const c = (out ? (out['ballOn' + key] ??= new THREE.Vector3()) : new THREE.Vector3()).copy(p);
     _acc.add(c);
     k++;
   }
