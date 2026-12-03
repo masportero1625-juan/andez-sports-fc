@@ -2393,14 +2393,12 @@ function GLBPlayer({ playerId, color, number, isSelected, onClick, facing = 0, r
     // Sincronización directa sin retraso de 1 frame + telemetría QA mientras este jugador retiene el balón
     if (isHolder) {
       const targetHold = pmNow.ball.bone === 'rightHand' ? ballR : palmsBall;
-      const b = Math.min(1, holdAge / HOLD_TUNE.BLEND);
-      const blend = b * b * (3 - 2 * b);
-      const ep = pmNow.ball.entryPos || [targetHold.x, targetHold.y, targetHold.z];
-      pmNow.ball.pos = [
-        ep[0] + (targetHold.x - ep[0]) * blend,
-        Math.max(0.24, ep[1] + (targetHold.y - ep[1]) * blend),
-        ep[2] + (targetHold.z - ep[2]) * blend,
-      ];
+    const liftK = Math.min(1, Math.max(0, (targetHold.y - 0.55) / 0.45));
+    pmNow.ball.pos = [
+      targetHold.x + fwdX * (0.14 * liftK),
+      Math.max(0.24, targetHold.y),
+      targetHold.z + fwdZ * (0.14 * liftK),
+    ];
       HOLD_QA.frames++;
       if (outBones.palmR && outBones.normR) {
         const dx = targetHold.x - outBones.palmR.x;
