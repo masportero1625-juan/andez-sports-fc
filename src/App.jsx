@@ -2032,9 +2032,9 @@ function compileTacticalTimeline(frames) {
       const isAir = fB?.ballLob === true;
       const flight = clampV(dBall / (isAir ? 10.5 : 9.2), 0.78, 1.85);
 
-      let tRel = Math.max(0.26, eventTimeSec(passer?.animation));
+      let tRel = Math.max(0.26, eventTimeSec(releasePose));
       let tArr = tRel + flight;
-      let startP = Math.max(0, tRel - eventTimeSec(passer?.animation));
+      let startP = Math.max(0, tRel - eventTimeSec(releasePose));
       // El arquero permanece en Atento mientras sale el pase y solo inicia su tomada
       // en la segunda mitad del vuelo del balón, llegando sus manos al piso justo en tArr
       const catchLead = mR.kind === 'catch' ? Math.min(flight * 0.56, eventTimeSec(receiver?.animation)) : 0;
@@ -4510,7 +4510,7 @@ export default function App() {
       const dist = Math.hypot(b[0] - a[0], b[2] - a[2]);
       const arc = piece.air ? Math.min(3.2, Math.max(0.7, dist * 0.18)) : 0;
       const horiz = piece.air ? u : u * (2 - u) * 0.15 + u * 0.85;
-      const y = 0.24 + (a[1] - 0.24) * (1 - u) + (piece.air ? Math.sin(Math.PI * u) * arc : 0);
+      const y = 0.24 + (a[1] - 0.24) * (piece.air ? (1 - u) : Math.pow(1 - u, 5)) + (piece.air ? Math.sin(Math.PI * u) * arc : 0);
       targetW = [lerp(a[0], b[0], horiz), y, lerp(a[2], b[2], horiz)];
     } else {
       targetW = toWorldField(piece.pos);
