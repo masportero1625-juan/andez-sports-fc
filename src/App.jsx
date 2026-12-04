@@ -2400,7 +2400,7 @@ function GLBPlayer({ playerId, color, number, isSelected, onClick, facing = 0, r
     // Sincronización directa sin retraso de 1 frame + telemetría QA mientras este jugador retiene el balón
     if (isHolder) {
       const targetHold = pmNow.ball.bone === 'rightHand' ? ballR : palmsBall;
-    const liftK = Math.min(1, Math.max(0, (targetHold.y - 0.55) / 0.45));
+    const liftK = pmNow.ball.bone === 'rightHand' ? 0 : Math.min(1, Math.max(0, (targetHold.y - 0.55) / 0.45));
     pmNow.ball.pos = [
       targetHold.x + fwdX * (0.48 * liftK),
       Math.max(0.24, targetHold.y + 0.11 * liftK),
