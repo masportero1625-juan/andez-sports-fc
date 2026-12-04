@@ -4508,7 +4508,7 @@ export default function App() {
       const b = toWorldField(piece.to);
       const dist = Math.hypot(b[0] - a[0], b[2] - a[2]);
       const arc = piece.air ? Math.min(3.2, Math.max(0.7, dist * 0.18)) : 0;
-      const horiz = piece.air ? u : u * (2 - u) * 0.15 + u * 0.85;
+      const horiz = u;
       const y = 0.24 + (a[1] - 0.24) * (piece.air ? (1 - u) : Math.pow(1 - u, 5)) + (piece.air ? Math.sin(Math.PI * u) * arc : 0);
       targetW = [lerp(a[0], b[0], horiz), y, lerp(a[2], b[2], horiz)];
     } else {
