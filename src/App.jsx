@@ -1913,7 +1913,7 @@ const ANIM_META = {
   punt_kick:       { kind: 'release', eventAt: 0.48, rate: 1, holdBone: 'handsMid',  fade: 0.18 },
   punt:            { kind: 'release', eventAt: 0.48, rate: 1, holdBone: 'handsMid',  fade: 0.18 },
   goal_kick:       { kind: 'release', eventAt: 0.40, rate: 1, holdBone: null,        fade: 0.16 },
-  underhand_throw: { kind: 'release', eventAt: 0.46, rate: 1, holdBone: 'rightHand', fade: 0.18 },
+  underhand_throw: { kind: 'release', eventAt: 0.41, rate: 1, holdBone: 'rightHand', fade: 0.18 },
   overhand_throw:  { kind: 'release', eventAt: 0.50, rate: 1, holdBone: 'rightHand', fade: 0.18 },
   short_throw:     { kind: 'release', eventAt: 0.50, rate: 1, holdBone: 'rightHand', fade: 0.18 },
   long_throw:      { kind: 'release', eventAt: 0.52, rate: 1, holdBone: 'rightHand', fade: 0.18 },
@@ -2122,7 +2122,7 @@ function compileTacticalTimeline(frames) {
     0.55,
     0.90
   );
-  lastP.forEach((p) => pushClip(p.id, p.animation || 'defensive', T));
+  lastP.forEach((p) => pushClip(p.id, metaOfPose(p.animation).kind === 'release' ? 'defensive' : (p.animation || 'defensive'), T));
   const lastOwnerObj = carry ? lastP.find((p) => p.id === carry) : null;
   segs.push({
     i: frames.length - 1,
