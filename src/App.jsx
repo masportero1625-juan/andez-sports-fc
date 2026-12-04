@@ -1913,7 +1913,7 @@ const ANIM_META = {
   punt_kick:       { kind: 'release', eventAt: 0.48, rate: 1, holdBone: 'handsMid',  fade: 0.18 },
   punt:            { kind: 'release', eventAt: 0.48, rate: 1, holdBone: 'handsMid',  fade: 0.18 },
   goal_kick:       { kind: 'release', eventAt: 0.40, rate: 1, holdBone: null,        fade: 0.16 },
-  underhand_throw: { kind: 'release', eventAt: 0.36, rate: 1, holdBone: 'rightHand', fade: 0.18 },
+  underhand_throw: { kind: 'release', eventAt: 0.43, rate: 1, holdBone: 'rightHand', fade: 0.18 },
   overhand_throw:  { kind: 'release', eventAt: 0.50, rate: 1, holdBone: 'rightHand', fade: 0.18 },
   short_throw:     { kind: 'release', eventAt: 0.50, rate: 1, holdBone: 'rightHand', fade: 0.18 },
   long_throw:      { kind: 'release', eventAt: 0.52, rate: 1, holdBone: 'rightHand', fade: 0.18 },
