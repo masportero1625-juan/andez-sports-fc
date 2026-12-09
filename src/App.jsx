@@ -1913,7 +1913,7 @@ const ANIM_META = {
   punt_kick:       { kind: 'release', eventAt: 0.48, rate: 1, holdBone: 'handsMid',  fade: 0.18 },
   punt:            { kind: 'release', eventAt: 0.48, rate: 1, holdBone: 'handsMid',  fade: 0.18 },
   goal_kick:       { kind: 'release', eventAt: 0.40, rate: 1, holdBone: null,        fade: 0.16 },
-  underhand_throw: { kind: 'release', eventAt: 0.39, rate: 1, holdBone: 'rightHand', fade: 0.18 },
+  underhand_throw: { kind: 'release', eventAt: 0.44, rate: 1, holdBone: 'rightHand', fade: 0.10 },
   overhand_throw:  { kind: 'release', eventAt: 0.50, rate: 1, holdBone: 'rightHand', fade: 0.18 },
   short_throw:     { kind: 'release', eventAt: 0.50, rate: 1, holdBone: 'rightHand', fade: 0.18 },
   long_throw:      { kind: 'release', eventAt: 0.52, rate: 1, holdBone: 'rightHand', fade: 0.18 },
@@ -1941,8 +1941,9 @@ const PLAYBACK_MASTER = {
 
 const eventTimeSec = (pose) => {
   const m = metaOfPose(pose);
+  const liveAt = (typeof window !== 'undefined' && window.__GK_TUNE?.[pose]?.eventAt != null) ? window.__GK_TUNE[pose].eventAt : m.eventAt;
   const dur = CLIP_DUR_CACHE[pose] || 1.15;
-  return (m.eventAt * dur) / (m.rate || 1);
+  return (liveAt * dur) / (m.rate || 1);
 };
 
 async function prewarmFramesClips(frames) {
@@ -2388,7 +2389,11 @@ function GLBPlayer({ playerId, color, number, isSelected, onClick, facing = 0, r
     const outBones = PLAYER_BONES_WORLD[playerId] || {};
 
     if (boneRefs.hold && solveHold(boneRefs.hold, BALL_RADIUS_WORLD, holdAge, outBones, palmsBall)) {
-      if (rightHand) ballR.set(rh.x + Math.sin(facing || 0) * 0.16, Math.max(0.24, rh.y + 0.05), rh.z + Math.cos(facing || 0) * 0.16);
+      if (rightHand) {
+      const tune = (typeof window !== 'undefined' && window.__GK_TUNE?.rightHand) || { fwd: 0.14, up: 0.0 };
+      const fSin = Math.sin(facing || 0), fCos = Math.cos(facing || 0);
+      ballR.set(rh.x + fSin * tune.fwd, Math.max(0.24, Math.min(rh.y, 0.24 + Math.max(0, rh.y - 0.24) * 0.45)), rh.z + fCos * tune.fwd);
+    }
     else ballR.copy(palmsBall);
     } else {
       palmsBall.set(midH.x, Math.max(0.24, midH.y + 0.10), midH.z);
@@ -8563,6 +8568,40 @@ Sin markdown. Inicia con [ y termina con ]:`;
       )}
 
         </div>
+        {typeof window !== 'undefined' && window.location.hostname === 'localhost' && (
+        <div className="fixed top-16 right-4 z-[9999] bg-zinc-900/95 border border-amber-400/70 rounded-xl p-3 text-xs text-white shadow-2xl w-64 space-y-2">
+          <div className="font-bold text-amber-300">Calibrador Arquero (Local)</div>
+          <label className="block">
+            <span>Suelta Saque Bajo (eventAt): <b id="lbl-ev">0.42</b></span>
+            <input type="range" min="0.20" max="0.65" step="0.01" defaultValue="0.42" className="w-full accent-amber-400"
+              onInput={(e) => {
+                const v = parseFloat(e.target.value);
+                window.__GK_TUNE = { ...(window.__GK_TUNE || {}), underhand_throw: { eventAt: v } };
+                const el = document.getElementById('lbl-ev'); if (el) el.textContent = v.toFixed(2);
+              }} />
+          </label>
+          <label className="block">
+            <span>Adelanto en Palma (m): <b id="lbl-fwd">0.10</b></span>
+            <input type="range" min="0.00" max="0.38" step="0.01" defaultValue="0.22" className="w-full accent-amber-400"
+              onInput={(e) => {
+                const v = parseFloat(e.target.value);
+                const prev = window.__GK_TUNE?.rightHand || { fwd: 0.10, up: 0.03 };
+                window.__GK_TUNE = { ...(window.__GK_TUNE || {}), rightHand: { ...prev, fwd: v } };
+                const el = document.getElementById('lbl-fwd'); if (el) el.textContent = v.toFixed(2);
+              }} />
+          </label>
+          <label className="block">
+            <span>Altura en Palma (m): <b id="lbl-up">0.03</b></span>
+            <input type="range" min="-0.05" max="0.15" step="0.01" defaultValue="0.03" className="w-full accent-amber-400"
+              onInput={(e) => {
+                const v = parseFloat(e.target.value);
+                const prev = window.__GK_TUNE?.rightHand || { fwd: 0.10, up: 0.03 };
+                window.__GK_TUNE = { ...(window.__GK_TUNE || {}), rightHand: { ...prev, up: v } };
+                const el = document.getElementById('lbl-up'); if (el) el.textContent = v.toFixed(2);
+              }} />
+          </label>
+        </div>
+      )}
       </footer>
     </div>
   )}
