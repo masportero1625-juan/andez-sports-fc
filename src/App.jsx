@@ -2388,7 +2388,7 @@ function GLBPlayer({ playerId, color, number, isSelected, onClick, facing = 0, r
     const outBones = PLAYER_BONES_WORLD[playerId] || {};
 
     if (boneRefs.hold && solveHold(boneRefs.hold, BALL_RADIUS_WORLD, holdAge, outBones, palmsBall)) {
-      if (rightHand) ballR.set(rh.x + fwdX * 0.18, Math.max(0.24, rh.y + 0.06), rh.z + fwdZ * 0.18);
+      if (rightHand) ballR.set(rh.x + Math.sin(facing || 0) * 0.16, Math.max(0.24, rh.y + 0.05), rh.z + Math.cos(facing || 0) * 0.16);
     else ballR.copy(palmsBall);
     } else {
       palmsBall.set(midH.x, Math.max(0.24, midH.y + 0.10), midH.z);
