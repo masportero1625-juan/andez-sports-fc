@@ -10,7 +10,13 @@ export const HOLD_TUNE = {
   BLEND: 0.001,     // 0.001 = agarre inmediato sin división por cero (NaN)
   PALM_OFFSET_R: { x: 0.015, y: 0.168, z: 0.012 }, // ajuste fino final: centra el balón en palmas/dedos arriba y abajo
   PALM_OFFSET_L: { x: -0.015, y: 0.168, z: 0.012 }, // espejo mano izquierda
+  // --- Saque con una sola mano (rightHand): balón APOYADO en la palma derecha ---
+  RIGHT_PALM_T: 0.55,      // centro de palma = 55% del camino muñeca -> nudillo del dedo medio
+  RIGHT_SKIN: 0.20,        // medio grosor de la mano (fracción del largo muñeca -> nudillo) hacia la normal
+  RIGHT_BALL_R: 0.35,      // radio VISIBLE del balón (sphereGeometry 0.35 en TacticalBall3D)
+  RIGHT_UP_ASSIST: 0.25,   // 0..1: la gravedad "endereza" la normal hacia arriba (balón apoyado, no pegado)
 };
+
 
 export const HOLDLIVE = {
   active: false,
@@ -33,19 +39,16 @@ const findBone = (root, name) => {
 };
 const wp = (o) => o.getWorldPosition(new THREE.Vector3());
 
+
 export function calibrateHoldRig(root, skeleton) {
   if (!root || !skeleton) return null;
   skeleton.pose();
   root.updateMatrixWorld(true);
   const T = HOLD_TUNE;
   const palms = {};
+  let rpalm = null;
 
   for (const side of ['Right', 'Left']) {
-    const hand = findBone(root, side + 'Hand');
-    const mid = findBone(root, side + 'HandMiddle1') ?? hand?.children.find((c) => c.isBone);
-    if (!hand || !mid) continue;
-
-    for (const side of ['Right', 'Left']) {
     const hand = findBone(root, side + 'Hand');
     if (!hand) continue;
     const mid = findBone(root, side + 'HandMiddle1') ?? hand.children.find((c) => c.isBone);
@@ -67,11 +70,8 @@ export function calibrateHoldRig(root, skeleton) {
       continue;
     }
 
-    const mP = hP.clone().addScaledVector(finger, len);
     const n = new THREE.Vector3(0, -1, 0);
     n.addScaledVector(finger, -n.dot(finger)).normalize();
-
-    const surf = hP.clone().lerp(mP, T.PALM_T).addScaledVector(n, T.SKIN * len);
     const inv = hand.matrixWorld.clone().invert();
 
     const off = side === 'Right' ? T.PALM_OFFSET_R : T.PALM_OFFSET_L;
@@ -84,12 +84,31 @@ export function calibrateHoldRig(root, skeleton) {
     socket.position.set(off.x, off.y, off.z);
 
     palms[side] = { hand, socket, nLocal: n.clone().transformDirection(inv) };
-}
+
+    // Datos de la palma derecha para el saque con una mano (todo en el espacio LOCAL del hueso de la mano)
+    if (side === 'Right' && mid && mid.parent === hand) {
+      const fl = mid.position.clone();
+      const flen = fl.length();
+      if (flen > 1e-6) {
+        rpalm = {
+          hand,
+          len: flen,                                         // largo muñeca -> nudillo (unidades locales)
+          fingerLocal: fl.clone().normalize(),               // dirección de los dedos (local)
+          pCenterLocal: fl.clone().multiplyScalar(T.RIGHT_PALM_T), // centro de palma sin grosor (local)
+        };
+      }
+    }
+  }
+
+  const hips = findBone(root, 'Hips');
+  const neck = findBone(root, 'Neck') ?? findBone(root, 'Spine2');
+  const lA = findBone(root, 'LeftArm');
+  const rA = findBone(root, 'RightArm');
   const shoulder = lA && rA ? wp(lA).distanceTo(wp(rA)) : 0;
 
-  return { palms, hips, neck, torsoR: T.TORSO_K * shoulder };
+  return { palms, rpalm, hips, neck, torsoR: T.TORSO_K * shoulder };
 }
-}
+
 const _p = new THREE.Vector3();
 const _n = new THREE.Vector3();
 const _acc = new THREE.Vector3();
@@ -152,6 +171,48 @@ export function solveHold(h, ballR, age, out, center) {
   return true;
 }
 
+// Piso de rodadura que ya usa todo el motor (centro del balón).
+export const BALL_FLOOR_Y = 0.24;
+
+const _rp = new THREE.Vector3();
+const _rn = new THREE.Vector3();
+const _ax = new THREE.Vector3();
+
+// Balón APOYADO sobre la palma derecha abierta (saque con una mano).
+//   centro = centroPalma + normalPalma * radio
+// axisLocal = eje de la palma en el espacio local de la mano ([x,y,z], medido del clip por releaseProbe)
+//             o null -> respaldo: el balón descansa encima de la palma (vertical).
+// No usa 'facing' ni la muñeca: la posición sale de la ORIENTACION REAL de la mano en cada frame.
+export function solveRightHandHold(h, ballR, axisLocal, out, center) {
+  const s = h?.rpalm;
+  if (!s) return false;
+  const T = HOLD_TUNE;
+  const R = 0.24;
+
+  // 1) Centro de la palma desplazado hacia los dedos (85% muñeca -> nudillo) para que nunca quede en la muñeca
+  _rp.copy(s.fingerLocal).multiplyScalar(s.len * 0.85);
+  if (axisLocal) {
+    _ax.set(axisLocal[0], axisLocal[1], axisLocal[2]);
+    _rp.addScaledVector(_ax, T.RIGHT_SKIN * s.len);
+  }
+  s.hand.localToWorld(_rp);
+
+  // 2) Normal real de la palma en este frame
+  if (axisLocal) {
+    _rn.copy(_ax).transformDirection(s.hand.matrixWorld).normalize();
+  } else {
+    _rn.copy(UP);
+  }
+
+  center.copy(_rp).addScaledVector(_rn, R);
+  center.y = Math.max(BALL_FLOOR_Y, center.y);
+
+  if (out) {
+    (out.palmRT ??= new THREE.Vector3()).copy(_rp);
+    (out.normRT ??= new THREE.Vector3()).copy(_rn);
+  }
+  return true;
+}
 export function measureBallRadius(ballObject3D) {
   if (!ballObject3D) return 0.24;
   const box = new THREE.Box3().setFromObject(ballObject3D);
