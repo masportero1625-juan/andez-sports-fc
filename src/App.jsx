@@ -13,7 +13,9 @@ import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment';
 import fixWebmDuration from 'fix-webm-duration';
 import * as Mp4Muxer from 'mp4-muxer';
-import { calibrateHoldRig, solveHold, HOLD_TUNE, HOLD_QA, reportHoldQA, createHoldGizmo } from './holdRig';
+import { calibrateHoldRig, solveHold, solveRightHandHold, HOLD_TUNE, HOLD_QA, reportHoldQA, createHoldGizmo } from './holdRig';
+import { registerReleaseSource, analyzeReleases, getReleaseInfo, RELEASE_RULES } from './releaseProbe';
+import { rollProfile } from './throwMath';
 // CREDENCIALES SUPABASE
 const SB_URL = import.meta.env.VITE_SUPABASE_URL || 'https://btpzlnatmnmtmzdygcge.supabase.co';
 const SB_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_r0tfzyI2VCIHLHJb5H6kNw_x4euzZSg';
@@ -1941,7 +1943,13 @@ const PLAYBACK_MASTER = {
 
 const eventTimeSec = (pose) => {
   const m = metaOfPose(pose);
-  const liveAt = (typeof window !== 'undefined' && window.__GK_TUNE?.[pose]?.eventAt != null) ? window.__GK_TUNE[pose].eventAt : m.eventAt;
+  const manual = (typeof window !== 'undefined' && window.__GK_TUNE?.[pose]?.eventAt != null) ? window.__GK_TUNE[pose].eventAt : null;
+  if (manual == null) {
+    // Instante de suelta MEDIDO en la trayectoria real de la mano del clip (releaseProbe). eventAt solo es respaldo.
+    const meas = getReleaseInfo(pose);
+    if (meas && Number.isFinite(meas.t)) return meas.t / (m.rate || 1);
+  }
+  const liveAt = manual != null ? manual : m.eventAt;
   const dur = CLIP_DUR_CACHE[pose] || 1.15;
   return (liveAt * dur) / (m.rate || 1);
 };
@@ -1972,6 +1980,21 @@ async function prewarmFramesClips(frames) {
     }
   }
   await Promise.all(tasks);
+
+  // Medir en la trayectoria real de la mano el instante de suelta y el eje de la palma (una vez por acción)
+  try {
+    analyzeReleases({
+      poses: [...poses].filter((p) => RELEASE_RULES[p]),
+      catOf: (pose) => (FBX_ANIMATIONS?.arquero?.[pose] ? 'arquero' : FBX_ANIMATIONS?.campo?.[pose] ? 'campo' : null),
+      getClip: (cat, pose, probeRoot) => {
+        const url = FBX_ANIMATIONS?.[cat]?.[pose];
+        const raw = url ? CLIP_RAW_CACHE[url] : null;
+        return raw ? getPlayableFbxClip(raw, url, probeRoot) : null;
+      },
+    });
+  } catch (e) {
+    console.warn('[release] análisis omitido:', e);
+  }
 }
 
 function compileTacticalTimeline(frames) {
@@ -2060,9 +2083,9 @@ function compileTacticalTimeline(frames) {
       const heldBone = mP.holdBone;
       seg.ball = [
         heldBone && passer
-          ? { type: 'HOLD', owner: passer.id, bone: heldBone, t0: 0, t1: tRel }
+          ? { type: 'HOLD', owner: passer.id, bone: heldBone, pose: releasePose, t0: 0, t1: tRel }
           : { type: 'REST', pos: bA, t0: 0, t1: tRel },
-        { type: 'FLIGHT', from: bA, to: bB, air: isAir, t0: tRel, t1: tArr, passer: passer?.id },
+        { type: 'FLIGHT', from: bA, to: bB, air: isAir, t0: tRel, t1: tArr, passer: passer?.id, v0: getReleaseInfo(releasePose)?.v0 },
         receiver && mR.kind === 'catch' && mR.holdBone
           ? { type: 'HOLD', owner: receiver.id, bone: mR.holdBone, t0: tArr, t1: seg.dur }
           : { type: 'REST', pos: bB, t0: tArr, t1: seg.dur },
@@ -2389,12 +2412,15 @@ function GLBPlayer({ playerId, color, number, isSelected, onClick, facing = 0, r
     const outBones = PLAYER_BONES_WORLD[playerId] || {};
 
     if (boneRefs.hold && solveHold(boneRefs.hold, BALL_RADIUS_WORLD, holdAge, outBones, palmsBall)) {
-      if (rightHand) {
-      const tune = (typeof window !== 'undefined' && window.__GK_TUNE?.rightHand) || { fwd: 0.14, up: 0.0 };
-      const fSin = Math.sin(facing || 0), fCos = Math.cos(facing || 0);
-      ballR.set(rh.x + fSin * tune.fwd, Math.max(0.24, Math.min(rh.y, 0.24 + Math.max(0, rh.y - 0.24) * 0.45)), rh.z + fCos * tune.fwd);
-    }
-    else ballR.copy(palmsBall);
+      // Saque con una mano: el balón descansa en la palma derecha abierta según la ORIENTACION REAL de la mano en este frame
+      // (sin 'facing' fijo, sin punto de muñeca). El eje de la palma sale del clip (releaseProbe) o, si no hay, queda encima.
+      const relInfo = getReleaseInfo(pmNow.ball.pose);
+      if (rightHand && solveRightHandHold(boneRefs.hold, HOLD_TUNE.RIGHT_BALL_R, relInfo ? relInfo.axisLocal : null, outBones, ballR)) {
+        // acople suave desde las dos manos hacia la palma derecha al empezar el gesto (0.10 s)
+        const kb = Math.min(1, holdAge / 0.10);
+        const kS = kb * kb * (3 - 2 * kb);
+        if (isHolder && kS < 1) ballR.lerpVectors(palmsBall, ballR, kS);
+      } else ballR.copy(palmsBall);
     } else {
       palmsBall.set(midH.x, Math.max(0.24, midH.y + 0.10), midH.z);
       if (rightHand) ballR.set(rh.x + fwdX * 0.18, Math.max(0.24, rh.y + 0.08), rh.z + fwdZ * 0.18);
@@ -2410,6 +2436,21 @@ function GLBPlayer({ playerId, color, number, isSelected, onClick, facing = 0, r
       Math.max(0.24, targetHold.y + 0.11 * liftK),
       targetHold.z + fwdZ * (0.48 * liftK),
     ];
+      // Velocidad viva del balón en la mano (m por segundo de línea de tiempo): alimenta la entrega HOLD -> FLIGHT
+      {
+        const bp = pmNow.ball;
+        const hp = bp.pos;
+        if (bp.hLast) {
+          const dtT = pmNow.T - bp.hLast.T;
+          if (dtT > 1e-4 && dtT < 0.2) {
+            const iv = 1 / dtT;
+            const raw = [(hp[0] - bp.hLast.p[0]) * iv, (hp[1] - bp.hLast.p[1]) * iv, (hp[2] - bp.hLast.p[2]) * iv];
+            bp.vel = bp.vel ? [0.5 * bp.vel[0] + 0.5 * raw[0], 0.5 * bp.vel[1] + 0.5 * raw[1], 0.5 * bp.vel[2] + 0.5 * raw[2]] : raw;
+          }
+        }
+        if (!bp.hLast || pmNow.T !== bp.hLast.T) bp.hLast = { p: hp, T: pmNow.T };
+        bp.posT = pmNow.T;
+      }
       HOLD_QA.frames++;
       if (outBones.palmR && outBones.normR) {
         const dx = targetHold.x - outBones.palmR.x;
@@ -2437,7 +2478,7 @@ function GLBPlayer({ playerId, color, number, isSelected, onClick, facing = 0, r
       leftFoot: leftFoot ? [lf.x, lf.y, lf.z] : null,
       head: head ? [hd.x, hd.y, hd.z] : null,
     };
-  });
+  }, -2);
 
   // Materiales PBR, dorsales y render de equipación
   useLayoutEffect(() => {
@@ -2545,6 +2586,11 @@ function GLBPlayer({ playerId, color, number, isSelected, onClick, facing = 0, r
   }, [clone, kit, jerseyColor, number, n, teamSeed, envMap]);
 
   const footY = -norm.minY * customScale[1];
+
+  // Fuente para medir la suelta en la trayectoria real de la mano (la sonda vive fuera de la escena y se crea una sola vez)
+  useEffect(() => {
+    registerReleaseSource(isGK ? 'arquero' : 'campo', scene, customScale, footY);
+  }, [scene, isGK, customScale, footY]);
 
   return (
     <group dispose={null} onClick={(e) => { e.stopPropagation(); onClick?.(); }}>
@@ -3560,7 +3606,7 @@ function TacticalBall3D({ obj, pos, objects, isPC, onDown, handlePointerMove, ha
       g.position.y += (ty - g.position.y) * 0.65;
       g.position.z += (tz - g.position.z) * 0.65;
     }
-  });
+  }, -1);
 
   return (
     <group
@@ -4497,16 +4543,51 @@ export default function App() {
       ballState.pieceKey = pKey;
       ballState.entryWorld = [...ballState.lastWorld];
       ballState.enterT = T;
+      ballState.fl = null;
       if (piece.type === 'HOLD') {
         PLAYBACK_MASTER.ball.enterT = T;
         PLAYBACK_MASTER.ball.entryPos = [...ballState.lastWorld];
         PLAYBACK_MASTER.ball.bone = piece.bone || 'handsMid';
+        PLAYBACK_MASTER.ball.pose = piece.pose || null;
+        PLAYBACK_MASTER.ball.vel = null;
+        PLAYBACK_MASTER.ball.hLast = null;
+      } else if (piece.type === 'FLIGHT' && !piece.air && PLAYBACK_MASTER.ball.mode === 'HOLD' && PLAYBACK_MASTER.ball.owner === piece.passer) {
+        // ENTREGA CONTINUA (suelta con la mano): el balón parte del punto donde la mano está AHORA y con la
+        // velocidad real de la mano; luego acelera suavemente a la velocidad de crucero y llega a tArr exacto.
+        const bp = PLAYBACK_MASTER.ball;
+        let a = [...ballState.lastWorld];
+        if (bp.vel && bp.posT != null) {
+          const age = Math.min(0.08, Math.max(0, T - bp.posT));
+          a = [a[0] + bp.vel[0] * age, Math.max(0.24, a[1] + bp.vel[1] * age), a[2] + bp.vel[2] * age];
+        }
+        const b0 = toWorldField(piece.to);
+        const ddx = b0[0] - a[0], ddz = b0[2] - a[2];
+        const D = Math.hypot(ddx, ddz);
+        const dirX = D > 1e-6 ? ddx / D : 0, dirZ = D > 1e-6 ? ddz / D : 1;
+        const hv = bp.vel ? Math.max(0, bp.vel[0] * dirX + bp.vel[2] * dirZ) : (piece.v0 ?? null);
+        const Tf = Math.max(0.2, seg.t0 + piece.t1 - T);
+        ballState.entryWorld = a;
+        ballState.fl = { a, dirX, dirZ, D, Tf, t0: T, prof: rollProfile(D, Tf, hv) };
+        if (typeof window !== 'undefined' && window.__SYNC_DEBUG) {
+          console.info('[SYNC] suelta', {
+            pose: bp.pose, planeada: +(seg.t0 + piece.t0).toFixed(3), real: +T.toFixed(3),
+            vManoHoriz: hv != null ? +hv.toFixed(2) : null, vInicial: +ballState.fl.prof.v0c.toFixed(2), vCrucero: +ballState.fl.prof.vc.toFixed(2),
+            distancia: +D.toFixed(2), duracion: +Tf.toFixed(2),
+          });
+        }
       }
     }
 
     let targetW = ballState.lastWorld;
     if (piece.type === 'HOLD') {
       targetW = PLAYBACK_MASTER.ball.pos || ballState.lastWorld;
+    } else if (piece.type === 'FLIGHT' && ballState.fl) {
+      const f = ballState.fl;
+      const tau = T - f.t0;
+      const sd = f.prof.s(tau);
+      const kd = Math.min(1, Math.max(0, tau / 0.12));
+      const drop = 1 - kd * kd * (3 - 2 * kd);          // la altura de la palma se asienta al piso en 0.12 s (sin "globo")
+      targetW = [f.a[0] + f.dirX * sd, 0.24 + (f.a[1] - 0.24) * drop, f.a[2] + f.dirZ * sd];
     } else if (piece.type === 'FLIGHT') {
       const u = clamp01((localT - piece.t0) / Math.max(0.05, piece.t1 - piece.t0));
       const a = ballState.entryWorld;
@@ -8568,40 +8649,7 @@ Sin markdown. Inicia con [ y termina con ]:`;
       )}
 
         </div>
-        {typeof window !== 'undefined' && window.location.hostname === 'localhost' && (
-        <div className="fixed top-16 right-4 z-[9999] bg-zinc-900/95 border border-amber-400/70 rounded-xl p-3 text-xs text-white shadow-2xl w-64 space-y-2">
-          <div className="font-bold text-amber-300">Calibrador Arquero (Local)</div>
-          <label className="block">
-            <span>Suelta Saque Bajo (eventAt): <b id="lbl-ev">0.42</b></span>
-            <input type="range" min="0.20" max="0.65" step="0.01" defaultValue="0.42" className="w-full accent-amber-400"
-              onInput={(e) => {
-                const v = parseFloat(e.target.value);
-                window.__GK_TUNE = { ...(window.__GK_TUNE || {}), underhand_throw: { eventAt: v } };
-                const el = document.getElementById('lbl-ev'); if (el) el.textContent = v.toFixed(2);
-              }} />
-          </label>
-          <label className="block">
-            <span>Adelanto en Palma (m): <b id="lbl-fwd">0.10</b></span>
-            <input type="range" min="0.00" max="0.38" step="0.01" defaultValue="0.22" className="w-full accent-amber-400"
-              onInput={(e) => {
-                const v = parseFloat(e.target.value);
-                const prev = window.__GK_TUNE?.rightHand || { fwd: 0.10, up: 0.03 };
-                window.__GK_TUNE = { ...(window.__GK_TUNE || {}), rightHand: { ...prev, fwd: v } };
-                const el = document.getElementById('lbl-fwd'); if (el) el.textContent = v.toFixed(2);
-              }} />
-          </label>
-          <label className="block">
-            <span>Altura en Palma (m): <b id="lbl-up">0.03</b></span>
-            <input type="range" min="-0.05" max="0.15" step="0.01" defaultValue="0.03" className="w-full accent-amber-400"
-              onInput={(e) => {
-                const v = parseFloat(e.target.value);
-                const prev = window.__GK_TUNE?.rightHand || { fwd: 0.10, up: 0.03 };
-                window.__GK_TUNE = { ...(window.__GK_TUNE || {}), rightHand: { ...prev, up: v } };
-                const el = document.getElementById('lbl-up'); if (el) el.textContent = v.toFixed(2);
-              }} />
-          </label>
-        </div>
-      )}
+        
       </footer>
     </div>
   )}
