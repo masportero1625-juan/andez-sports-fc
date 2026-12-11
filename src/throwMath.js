@@ -6,12 +6,12 @@
 //    s(0) = 0, s'(0) = v0c (velocidad real de la mano), s(Tf) = D exacto.
 //    La velocidad sube linealmente de v0c a la de crucero vc en `ramp` segundos y luego se mantiene.
 // ---------------------------------------------------------------------------
-export function rollProfile(D, Tf, v0, ramp = 0.25) {
+export function rollProfile(D, Tf, v0, ramp = 0.08) {
   const T = Math.max(1e-3, Tf);
   const avg = D / T;
-  const r = Math.min(ramp, 0.4 * T);
+  const r = Math.min(ramp, 0.25 * T);
   const v0in = Number.isFinite(v0) ? v0 : avg;
-  const v0c = Math.min(1.35 * avg, Math.max(0.25 * avg, v0in));
+  const v0c = Math.min(1.35 * avg, Math.max(0.85 * avg, v0in));
   const vc = (D - 0.5 * r * v0c) / (T - 0.5 * r);
   const sR = 0.5 * r * (v0c + vc);
   const clampT = (tau) => Math.min(Math.max(tau, 0), T);
