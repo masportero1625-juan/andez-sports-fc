@@ -12,7 +12,7 @@ import { detectRelease, pickPalmAxis } from './throwMath';
 //   'peakSpeed' -> lanzamiento: el balón sale en el pico de velocidad de la mano
 // axis: 'up' (la palma SOSTIENE el balón) | 'velocity' (la palma EMPUJA el balón)
 export const RELEASE_RULES = {
-  underhand_throw: { rule: 'lowest', axis: 'up' },
+  underhand_throw: { rule: 'peakSpeed', axis: 'up' },
   overhand_throw: { rule: 'peakSpeed', axis: 'velocity' },
 };
 
