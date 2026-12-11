@@ -5462,7 +5462,7 @@ export default function App() {
       }
     };
 
-    const rawKey = import.meta.env.VITE_GEMINI_API_KEY || "AQ.Ab8RN6KxpkZkpf_2B6GmHER07VzWZkrXBESDXRn9Xi-AcfZnXg";
+    const rawKey = import.meta.env.VITE_GEMINI_API_KEY || "";
     const apiKey = String(rawKey).replace(/[^a-zA-Z0-9_.-]/g, '');
 
     if (!apiKey) {
