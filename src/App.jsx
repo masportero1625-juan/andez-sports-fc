@@ -1915,7 +1915,7 @@ const ANIM_META = {
   punt_kick:       { kind: 'release', eventAt: 0.48, rate: 1, holdBone: 'handsMid',  fade: 0.18 },
   punt:            { kind: 'release', eventAt: 0.48, rate: 1, holdBone: 'handsMid',  fade: 0.18 },
   goal_kick:       { kind: 'release', eventAt: 0.40, rate: 1, holdBone: null,        fade: 0.16 },
-  underhand_throw: { kind: 'release', eventAt: 0.44, rate: 1, holdBone: 'rightHand', fade: 0.10 },
+  underhand_throw: { kind: 'release', eventAt: 0.44, rate: 1.45, holdBone: 'rightHand', fade: 0.10 },
   overhand_throw:  { kind: 'release', eventAt: 0.50, rate: 1, holdBone: 'rightHand', fade: 0.18 },
   short_throw:     { kind: 'release', eventAt: 0.50, rate: 1, holdBone: 'rightHand', fade: 0.18 },
   long_throw:      { kind: 'release', eventAt: 0.52, rate: 1, holdBone: 'rightHand', fade: 0.18 },
@@ -2056,11 +2056,10 @@ function compileTacticalTimeline(frames) {
       const isAir = fB?.ballLob === true;
       const flight = clampV(dBall / (isAir ? 10.5 : 9.2), 0.78, 1.85);
 
-      let tRel = Math.max(0.26, eventTimeSec(releasePose));
+      const relClipDur = (CLIP_DUR_CACHE[releasePose] || 1.15) / (mP.rate || 1);
+      let tRel = Math.max(0.22, eventTimeSec(releasePose) - 0.03);
       let tArr = tRel + flight;
       let startP = Math.max(0, tRel - eventTimeSec(releasePose));
-      // El arquero permanece en Atento mientras sale el pase y solo inicia su tomada
-      // en la segunda mitad del vuelo del balón, llegando sus manos al piso justo en tArr
       const catchLead = mR.kind === 'catch' ? Math.min(flight * 0.56, eventTimeSec(receiver?.animation)) : 0;
       let startR = Math.max(tRel + 0.12, tArr - catchLead);
       seg.dur = Math.max(1.25, tArr + 0.24);
@@ -2069,7 +2068,10 @@ function compileTacticalTimeline(frames) {
         const endP = pB.find((q) => q.id === p.id) || p;
         const moveD = dist2(p, endP);
         if (passer && p.id === passer.id) {
-          pushClip(p.id, releasePose || 'short_pass', T + startP);
+          const rPose = releasePose || 'short_pass';
+          pushClip(p.id, rPose, T + startP);
+          // Vuelve suavemente a Atento solo cuando el clip completo de lanzamiento ya terminó
+          pushClip(p.id, 'defensive', T + startP + relClipDur);
         } else if (receiver && p.id === receiver.id && mR.kind === 'catch') {
           pushClip(p.id, p.animation || 'defensive', T);
           pushClip(p.id, endP.animation, T + startR);
@@ -2078,7 +2080,8 @@ function compileTacticalTimeline(frames) {
         } else {
           pushClip(p.id, p.animation || endP.animation || 'defensive', T);
         }
-      });
+      
+        });
 
       const heldBone = mP.holdBone;
       seg.ball = [
@@ -2302,9 +2305,11 @@ function GLBPlayer({ playerId, color, number, isSelected, onClick, facing = 0, r
 
     mixer.addEventListener('finished', onFinished);
 
-    const defaultStance = cat['base'] ? 'base' : (cat['idle'] ? 'idle' : Object.keys(cat)[0]);
-    const wanted = (animation && cat[animation]) ? animation : defaultStance;
-    play(wanted, 0.25);
+    if (!PLAYBACK_MASTER.active) {
+      const defaultStance = cat['base'] ? 'base' : (cat['idle'] ? 'idle' : Object.keys(cat)[0]);
+      const wanted = (animation && cat[animation]) ? animation : defaultStance;
+      play(wanted, 0.25);
+    }
 
     return () => {
       alive = false;
@@ -4533,7 +4538,8 @@ export default function App() {
       const easeT = smooth(rawT);
 
       livePlaybackProgressRef.current = { segmentIdx: seg.i, rawT };
-      setActiveFrameIndex(rawT < 0.55 ? seg.i : Math.min(frames.length - 1, seg.i + 1));
+      const nextFrameIdx = rawT < 0.88 ? seg.i : Math.min(frames.length - 1, seg.i + 1);
+      setActiveFrameIndex((prev) => (prev === nextFrameIdx ? prev : nextFrameIdx));
 
       // 2. Resolver posición exacta del balón (REST | HOLD en hueso real | FLIGHT)
       const piece = seg.ball.find((p) => localT >= p.t0 && localT < p.t1) || seg.ball[seg.ball.length - 1];
@@ -4555,11 +4561,7 @@ export default function App() {
         // ENTREGA CONTINUA (suelta con la mano): el balón parte del punto donde la mano está AHORA y con la
         // velocidad real de la mano; luego acelera suavemente a la velocidad de crucero y llega a tArr exacto.
         const bp = PLAYBACK_MASTER.ball;
-        let a = [...ballState.lastWorld];
-        if (bp.vel && bp.posT != null) {
-          const age = Math.min(0.08, Math.max(0, T - bp.posT));
-          a = [a[0] + bp.vel[0] * age, Math.max(0.24, a[1] + bp.vel[1] * age), a[2] + bp.vel[2] * age];
-        }
+     const a = [...ballState.lastWorld];
         const b0 = toWorldField(piece.to);
         const ddx = b0[0] - a[0], ddz = b0[2] - a[2];
         const D = Math.hypot(ddx, ddz);
@@ -4583,10 +4585,12 @@ export default function App() {
       targetW = PLAYBACK_MASTER.ball.pos || ballState.lastWorld;
     } else if (piece.type === 'FLIGHT' && ballState.fl) {
       const f = ballState.fl;
-      const tau = T - f.t0;
-      const sd = f.prof.s(tau);
-      const kd = Math.min(1, Math.max(0, tau / 0.12));
-      const drop = 1 - kd * kd * (3 - 2 * kd);          // la altura de la palma se asienta al piso en 0.12 s (sin "globo")
+      const tau = Math.max(0.025, T - f.t0);
+      // Velocidad constante directa (sin rampa lenta ni frenado al soltar)
+      const prog = Math.min(1, tau / Math.max(0.15, f.Tf));
+      const sd = f.D * prog;
+      const kd = Math.min(1, tau / 0.09);
+      const drop = 1 - kd * kd * (3 - 2 * kd);
       targetW = [f.a[0] + f.dirX * sd, 0.24 + (f.a[1] - 0.24) * drop, f.a[2] + f.dirZ * sd];
     } else if (piece.type === 'FLIGHT') {
       const u = clamp01((localT - piece.t0) / Math.max(0.05, piece.t1 - piece.t0));
