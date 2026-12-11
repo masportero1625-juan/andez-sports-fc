@@ -186,20 +186,21 @@ const _ax = new THREE.Vector3();
 export function solveRightHandHold(h, ballR, axisLocal, out, center) {
   const s = h?.rpalm;
   if (!s) return false;
-  const T = HOLD_TUNE;
-  const R = 0.24;
+  const R = 0.22;
 
-  // 1) Centro de la palma desplazado hacia los dedos (85% muñeca -> nudillo) para que nunca quede en la muñeca
-  _rp.copy(s.fingerLocal).multiplyScalar(s.len * 0.85);
-  if (axisLocal) {
-    _ax.set(axisLocal[0], axisLocal[1], axisLocal[2]);
-    _rp.addScaledVector(_ax, T.RIGHT_SKIN * s.len);
-  }
+  // 1) Punto de apoyo en el centro de los dedos/palma (78% muñeca -> nudillo)
+  _rp.copy(s.fingerLocal).multiplyScalar(s.len * 0.78);
   s.hand.localToWorld(_rp);
 
-  // 2) Normal real de la palma en este frame
+  // 2) Normal de la palma estabilizada: evita que en el péndulo trasero se meta hacia la muñeca/antebrazo
   if (axisLocal) {
+    _ax.set(axisLocal[0], axisLocal[1], axisLocal[2]);
     _rn.copy(_ax).transformDirection(s.hand.matrixWorld).normalize();
+    // Si la palma gira hacia arriba/atrás, proyectar suavemente hacia afuera de la palma y ligeramente hacia el suelo
+    if (_rn.y < 0.15) {
+      _rn.y = 0.15;
+      _rn.normalize();
+    }
   } else {
     _rn.copy(UP);
   }
