@@ -16,6 +16,12 @@ import * as Mp4Muxer from 'mp4-muxer';
 import { calibrateHoldRig, solveHold, solveRightHandHold, HOLD_TUNE, HOLD_QA, reportHoldQA, createHoldGizmo } from './holdRig';
 import { registerReleaseSource, analyzeReleases, getReleaseInfo, RELEASE_RULES } from './releaseProbe';
 import { rollProfile } from './throwMath';
+import {
+  ANIM_META, DEFAULT_ANIM_META, metaOfPose,
+  CLIP_DUR_CACHE, CLIP_RAW_CACHE, PLAYBACK_MASTER,
+  eventTimeSec, prewarmFramesClips, compileTacticalTimeline,
+  segAtTime, stepPlaybackInFrame
+} from './timelineEngine';
 // CREDENCIALES SUPABASE
 const SB_URL = import.meta.env.VITE_SUPABASE_URL || 'https://btpzlnatmnmtmzdygcge.supabase.co';
 const SB_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_r0tfzyI2VCIHLHJb5H6kNw_x4euzZSg';
@@ -1900,281 +1906,7 @@ function getPlayerEnvMap(gl) {
 const GLB_ENV_INTENSITY = { shirt: 0.22, shorts: 0.18, hair: 0.1, eye: 1.0, skin: 0.4, shoes: 0.45 };
 const GLB_SHOE_COLORS = ['#0b0f19', '#f8fafc', '#1e293b', '#16a34a', '#f97316'];
 const PLAYER_BONES_WORLD = Object.create(null);
-// ============================================================================
-// MOTOR DE SINCRONÍA DETERMINISTA (RELOJ MAESTRO + COMPILADOR DE EVENTOS)
-// ============================================================================
-const ANIM_META = {
-  pass:            { kind: 'release', eventAt: 0.18, rate: 1, holdBone: null,        fade: 0.12 },
-  short_pass:      { kind: 'release', eventAt: 0.18, rate: 1, holdBone: null,        fade: 0.12 },
-  kick_pass:       { kind: 'release', eventAt: 0.36, rate: 1, holdBone: null,        fade: 0.14 },
-  shoot:           { kind: 'release', eventAt: 0.38, rate: 1, holdBone: null,        fade: 0.14 },
-  power_shot:      { kind: 'release', eventAt: 0.40, rate: 1, holdBone: null,        fade: 0.14 },
-  volley:          { kind: 'release', eventAt: 0.42, rate: 1, holdBone: null,        fade: 0.14 },
-  diving_shot:     { kind: 'release', eventAt: 0.44, rate: 1, holdBone: null,        fade: 0.14 },
-  header:          { kind: 'release', eventAt: 0.34, rate: 1, holdBone: null,        fade: 0.14 },
-  punt_kick:       { kind: 'release', eventAt: 0.48, rate: 1, holdBone: 'handsMid',  fade: 0.18 },
-  punt:            { kind: 'release', eventAt: 0.48, rate: 1, holdBone: 'handsMid',  fade: 0.18 },
-  goal_kick:       { kind: 'release', eventAt: 0.40, rate: 1, holdBone: null,        fade: 0.16 },
-  underhand_throw: { kind: 'release', eventAt: 0.44, rate: 1.45, holdBone: 'rightHand', fade: 0.10 },
-  overhand_throw:  { kind: 'release', eventAt: 0.50, rate: 1, holdBone: 'rightHand', fade: 0.18 },
-  short_throw:     { kind: 'release', eventAt: 0.50, rate: 1, holdBone: 'rightHand', fade: 0.18 },
-  long_throw:      { kind: 'release', eventAt: 0.52, rate: 1, holdBone: 'rightHand', fade: 0.18 },
-  throw_in:        { kind: 'release', eventAt: 0.50, rate: 1, holdBone: 'handsMid',  fade: 0.18 },
-  scoop_catch:     { kind: 'catch',   eventAt: 0.56, rate: 1, holdBone: 'handsMid',  fade: 0.14 },
-  aerial_catch:    { kind: 'catch',   eventAt: 0.46, rate: 1, holdBone: 'handsMid',  fade: 0.14 },
-  aerial_save:     { kind: 'catch',   eventAt: 0.48, rate: 1, holdBone: 'handsMid',  fade: 0.14 },
-  body_block:      { kind: 'catch',   eventAt: 0.45, rate: 1, holdBone: 'handsMid',  fade: 0.14 },
-  diving_low:      { kind: 'catch',   eventAt: 0.46, rate: 1, holdBone: 'handsMid',  fade: 0.14 },
-  defensive:       { kind: 'idle',    eventAt: 0,    rate: 1, holdBone: 'handsMid',  fade: 0.18 },
-  idle:            { kind: 'idle',    eventAt: 0,    rate: 1, holdBone: 'handsMid',  fade: 0.18 },
-  jog:             { kind: 'move',    eventAt: 0,    rate: 1, holdBone: null,        fade: 0.16 },
-  sprint:          { kind: 'move',    eventAt: 0,    rate: 1, holdBone: null,        fade: 0.16 },
-};
-const DEFAULT_ANIM_META = { kind: 'idle', eventAt: 0.45, rate: 1, holdBone: 'handsMid', fade: 0.18 };
-const metaOfPose = (pose) => ANIM_META[pose] || DEFAULT_ANIM_META;
-const CLIP_DUR_CACHE = Object.create(null);
-const CLIP_RAW_CACHE = Object.create(null);
-const PLAYBACK_MASTER = {
-  active: false,
-  T: 0,
-  tl: null,
-  ball: { pos: null, mode: 'REST', owner: null },
-};
 
-const eventTimeSec = (pose) => {
-  const m = metaOfPose(pose);
-  const manual = (typeof window !== 'undefined' && window.__GK_TUNE?.[pose]?.eventAt != null) ? window.__GK_TUNE[pose].eventAt : null;
-  if (manual == null) {
-    // Instante de suelta MEDIDO en la trayectoria real de la mano del clip (releaseProbe). eventAt solo es respaldo.
-    const meas = getReleaseInfo(pose);
-    if (meas && Number.isFinite(meas.t)) return meas.t / (m.rate || 1);
-  }
-  const liveAt = manual != null ? manual : m.eventAt;
-  const dur = CLIP_DUR_CACHE[pose] || 1.15;
-  return (liveAt * dur) / (m.rate || 1);
-};
-
-async function prewarmFramesClips(frames) {
-  const poses = new Set(['defensive', 'idle', 'jog', 'sprint']);
-  (frames || []).forEach((f) => {
-    (f?.objects || []).forEach((o) => {
-      if (o?.type === 'player' && o.animation) poses.add(o.animation);
-    });
-  });
-  const tasks = [];
-  for (const pose of poses) {
-    for (const catKey of ['arquero', 'campo']) {
-      const cat = FBX_ANIMATIONS?.[catKey];
-      const url = cat?.[pose];
-      if (!url) continue;
-      tasks.push(
-        loadFbxClip(url).then((raw) => {
-       if (raw) {
-         CLIP_RAW_CACHE[url] = raw;
-         if (raw.duration && !CLIP_DUR_CACHE[pose]) {
-           CLIP_DUR_CACHE[pose] = raw.duration;
-         }
-       }
-     }).catch(() => {})
-      );
-    }
-  }
-  await Promise.all(tasks);
-
-  // Medir en la trayectoria real de la mano el instante de suelta y el eje de la palma (una vez por acción)
-  try {
-    analyzeReleases({
-      poses: [...poses].filter((p) => RELEASE_RULES[p]),
-      catOf: (pose) => (FBX_ANIMATIONS?.arquero?.[pose] ? 'arquero' : FBX_ANIMATIONS?.campo?.[pose] ? 'campo' : null),
-      getClip: (cat, pose, probeRoot) => {
-        const url = FBX_ANIMATIONS?.[cat]?.[pose];
-        const raw = url ? CLIP_RAW_CACHE[url] : null;
-        return raw ? getPlayableFbxClip(raw, url, probeRoot) : null;
-      },
-    });
-  } catch (e) {
-    console.warn('[release] análisis omitido:', e);
-  }
-}
-
-function compileTacticalTimeline(frames) {
-  const clampV = (v, a, b) => Math.min(b, Math.max(a, v));
-  const dist2 = (a, b) => Math.hypot((a?.x ?? 0) - (b?.x ?? 0), (a?.y ?? 0) - (b?.y ?? 0));
-  const segs = [];
-  const tracks = Object.create(null);
-  const playing = Object.create(null);
-  let T = 0;
-
-  const pushClip = (id, pose, start) => {
-    if (!id) return;
-    const p = pose || 'defensive';
-    if (playing[id] === p) return;
-    (tracks[id] ??= []).push({ pose: p, start });
-    playing[id] = p;
-  };
-
-  const getPlayers = (f) => (f?.objects || []).filter((o) => o.type === 'player');
-  const getBall = (f) => (f?.objects || []).find((o) => o.type === 'ball');
-
-  const f0Players = getPlayers(frames[0]);
-  const f0Ball = getBall(frames[0]);
-  const nearestTo = (list, pt) =>
-    !pt ? null : list.reduce((best, p) => (!best || dist2(p, pt) < dist2(best, pt) ? p : best), null);
-
-  let carry = f0Ball && (f0Ball.elevation ?? 0) >= 0.75 ? nearestTo(f0Players, f0Ball)?.id : null;
-
-  for (let i = 0; i < frames.length - 1; i++) {
-    const fA = frames[i];
-    const fB = frames[i + 1];
-    const pA = getPlayers(fA);
-    const pB = getPlayers(fB);
-    const bA = getBall(fA);
-    const bB = getBall(fB);
-    const dBall = bA && bB ? dist2(bA, bB) : 0;
-    const seg = { i, t0: T, dur: 1.5, ball: [], fromF: fA, toF: fB };
-
-    if (bA && bB && dBall > 1.5) {
-      // ---- TRAMO CON PASE / SAQUE / REMATE ----
-      const passer =
-      pA.find((p) => metaOfPose(p.animation).kind === 'release') ||
-      pA.find((p) => p.id === carry) ||
-      nearestTo(pA, bA);
-    const passerB = pB.find((p) => p.id === passer?.id);
-    const releasePose =
-      metaOfPose(passer?.animation).kind === 'release'
-        ? passer.animation
-        : metaOfPose(passerB?.animation).kind === 'release'
-          ? passerB.animation
-          : passer?.animation;
-    const candReceivers = pB.filter((p) => p.id !== passer?.id);
-    const receiver =
-      candReceivers.find((p) => metaOfPose(p.animation).kind === 'catch') ||
-      nearestTo(candReceivers, bB);
-
-    const mP = metaOfPose(releasePose);
-    const mR = metaOfPose(receiver?.animation);
-      const isAir = fB?.ballLob === true;
-      const flight = clampV(dBall / (isAir ? 10.5 : 9.2), 0.78, 1.85);
-
-      const relClipDur = (CLIP_DUR_CACHE[releasePose] || 1.15) / (mP.rate || 1);
-      let tRel = Math.max(0.22, eventTimeSec(releasePose) - 0.03);
-      let tArr = tRel + flight;
-      let startP = Math.max(0, tRel - eventTimeSec(releasePose));
-      const catchLead = mR.kind === 'catch' ? Math.min(flight * 0.56, eventTimeSec(receiver?.animation)) : 0;
-      let startR = Math.max(tRel + 0.12, tArr - catchLead);
-      seg.dur = Math.max(1.25, tArr + 0.24);
-
-      pA.forEach((p) => {
-        const endP = pB.find((q) => q.id === p.id) || p;
-        const moveD = dist2(p, endP);
-        if (passer && p.id === passer.id) {
-          const rPose = releasePose || 'short_pass';
-          pushClip(p.id, rPose, T + startP);
-          // Vuelve suavemente a Atento solo cuando el clip completo de lanzamiento ya terminó
-          pushClip(p.id, 'defensive', T + startP + relClipDur);
-        } else if (receiver && p.id === receiver.id && mR.kind === 'catch') {
-          pushClip(p.id, p.animation || 'defensive', T);
-          pushClip(p.id, endP.animation, T + startR);
-        } else if (moveD > 0.6) {
-          pushClip(p.id, moveD > 16 ? 'sprint' : 'jog', T);
-        } else {
-          pushClip(p.id, p.animation || endP.animation || 'defensive', T);
-        }
-      
-        });
-
-      const heldBone = mP.holdBone;
-      seg.ball = [
-        heldBone && passer
-          ? { type: 'HOLD', owner: passer.id, bone: heldBone, pose: releasePose, t0: 0, t1: tRel }
-          : { type: 'REST', pos: bA, t0: 0, t1: tRel },
-        { type: 'FLIGHT', from: bA, to: bB, air: isAir, t0: tRel, t1: tArr, passer: passer?.id, v0: getReleaseInfo(releasePose)?.v0 },
-        receiver && mR.kind === 'catch' && mR.holdBone
-          ? { type: 'HOLD', owner: receiver.id, bone: mR.holdBone, t0: tArr, t1: seg.dur }
-          : { type: 'REST', pos: bB, t0: tArr, t1: seg.dur },
-      ];
-      carry = receiver && mR.kind === 'catch' ? receiver.id : null;
-    } else {
-    
-      // ---- TRAMO DE RETENCIÓN / INCORPORACIÓN SIN TRASLADO DE BALÓN (ej. Frame 2 -> 3) ----
-      seg.dur = 0.95;
-      pA.forEach((p) => {
-        const endP = pB.find((q) => q.id === p.id) || p;
-        const moveD = dist2(p, endP);
-        if (moveD > 0.6) {
-          pushClip(p.id, moveD > 16 ? 'sprint' : 'jog', T);
-        } else if (metaOfPose(p.animation).kind === 'catch') {
-          // Dejar que la atrapada baja termine su propia incorporación natural con el balón en manos
-          // antes de pasar suavemente a Atento, evitando el salto final
-          pushClip(p.id, endP.animation || 'defensive', T + 0.52);
-        } else {
-          pushClip(p.id, endP.animation || p.animation || 'defensive', T);
-        }
-      });
-
-      const owner =
-        carry ||
-        pA.find((p) => metaOfPose(p.animation).kind === 'catch')?.id ||
-        (bB && (bB.elevation ?? 0) >= 0.75 ? nearestTo(pB, bB)?.id : null);
-
-      const ownerObj = owner ? pB.find((p) => p.id === owner) || pA.find((p) => p.id === owner) : null;
-      const bone = ownerObj ? metaOfPose(ownerObj.animation).holdBone || 'handsMid' : 'handsMid';
-      carry = owner || carry;
-
-      seg.ball =
-        owner && bB
-          ? [{ type: 'HOLD', owner, bone, t0: 0, t1: seg.dur }]
-          : bB
-            ? [{ type: 'REST', pos: bB, t0: 0, t1: seg.dur }]
-            : [];
-    }
-
-    T += seg.dur;
-    segs.push(seg);
-  }
-
-  // ---- OUTRO: Cierre visual limpio del último frame antes de reiniciar al Frame 1 ----
-  const lastF = frames[frames.length - 1];
-  const lastP = getPlayers(lastF);
-  const lastB = getBall(lastF);
-  const outroDur = clampV(
-    Math.max(
-      0,
-      ...lastP.map((p) => {
-        const m = metaOfPose(p.animation);
-        const dur = CLIP_DUR_CACHE[p.animation] || 1.0;
-        return ((1 - m.eventAt) * dur) / (m.rate || 1);
-      })
-    ),
-    0.55,
-    0.90
-  );
-  lastP.forEach((p) => pushClip(p.id, metaOfPose(p.animation).kind === 'release' ? 'defensive' : (p.animation || 'defensive'), T));
-  const lastOwnerObj = carry ? lastP.find((p) => p.id === carry) : null;
-  segs.push({
-    i: frames.length - 1,
-    t0: T,
-    dur: outroDur,
-    fromF: lastF,
-    toF: lastF,
-    ball:
-      carry && lastB
-        ? [{ type: 'HOLD', owner: carry, bone: metaOfPose(lastOwnerObj?.animation).holdBone || 'handsMid', t0: 0, t1: outroDur }]
-        : lastB
-          ? [{ type: 'REST', pos: lastB, t0: 0, t1: outroDur }]
-          : [],
-  });
-  T += outroDur;
-
-  return { segs, tracks, total: T };
-}
-
-const segAtTime = (tl, t) => {
-  for (let k = tl.segs.length - 1; k >= 0; k--) {
-    if (t >= tl.segs[k].t0) return tl.segs[k];
-  }
-  return tl.segs[0];
-};
 function GLBPlayer({ playerId, color, number, isSelected, onClick, facing = 0, role, animation, animNonce = 0 }) {
   const { scene } = useGLTF(GLB_URL, DRACO_URL);
   const gl = useThree((state) => state.gl);
@@ -2450,7 +2182,7 @@ function GLBPlayer({ playerId, color, number, isSelected, onClick, facing = 0, r
           if (dtT > 1e-4 && dtT < 0.2) {
             const iv = 1 / dtT;
             const raw = [(hp[0] - bp.hLast.p[0]) * iv, (hp[1] - bp.hLast.p[1]) * iv, (hp[2] - bp.hLast.p[2]) * iv];
-            bp.vel = bp.vel ? [0.5 * bp.vel[0] + 0.5 * raw[0], 0.5 * bp.vel[1] + 0.5 * raw[1], 0.5 * bp.vel[2] + 0.5 * raw[2]] : raw;
+            bp.vel = raw;
           }
         }
         if (!bp.hLast || pmNow.T !== bp.hLast.T) bp.hLast = { p: hp, T: pmNow.T };
@@ -3782,7 +3514,10 @@ function Scene3D({ objects, setObjects, drawings, textBlocks, selectedObj, setSe
     }
   }, [cameraPreset, CAMERA_PRESETS_3D]);
 
-  useFrame(({ camera }) => {
+  useFrame(({ camera }, delta) => {
+    if (PLAYBACK_MASTER.active) {
+      stepPlaybackInFrame(delta);
+    }
     if (cameraPreset === 'auto_tv') {
       const ball = objects.find((o) => o.type === 'ball');
       let focusX = 0;
@@ -3825,7 +3560,7 @@ function Scene3D({ objects, setObjects, drawings, textBlocks, selectedObj, setSe
         isTransitioningCam.current = false;
       }
     }
-  });
+  }, -3);
 
   return (
     <>
@@ -4477,15 +4212,32 @@ export default function App() {
     const resumeState = !autoRecord ? pausedFrameStateRef.current : null;
     stopFramesPlayback(false);
 
-    // 1. Pre-carga síncrona de todos los clips FBX para obtener CLIP_DUR_CACHE real y evitar latencia
-    await prewarmFramesClips(frames);
+    await prewarmFramesClips(frames, { FBX_ANIMATIONS, loadFbxClip, getPlayableFbxClip });
     const tl = compileTacticalTimeline(frames);
 
     PLAYBACK_MASTER.tl = tl;
+    PLAYBACK_MASTER.speed = playbackSpeed;
+    PLAYBACK_MASTER.loop = loopFrames;
+    PLAYBACK_MASTER.autoRecord = autoRecord;
+    PLAYBACK_MASTER.isPC = isPC;
+    PLAYBACK_MASTER.frames = frames;
+    PLAYBACK_MASTER.ballState = { pieceKey: null, entryWorld: [0, 0.24, 0], enterT: 0, lastWorld: [0, 0.24, 0], fl: null };
     PLAYBACK_MASTER.T = resumeState
       ? Math.min(tl.total, (tl.segs[resumeState.segmentIdx]?.t0 || 0) + (resumeState.rawT || 0) * (tl.segs[resumeState.segmentIdx]?.dur || 1))
       : 0;
-    PLAYBACK_MASTER.active = true;
+    PLAYBACK_MASTER.callbacks = {
+      setObjects,
+      setDrawings,
+      onProgress: (segIdx, rawT, totalSegs) => {
+        livePlaybackProgressRef.current = { segmentIdx: segIdx, rawT };
+        const nextFrameIdx = rawT < 0.88 ? segIdx : Math.min(totalSegs - 1, segIdx + 1);
+        setActiveFrameIndex((prev) => (prev === nextFrameIdx ? prev : nextFrameIdx));
+      },
+      onComplete: (wasAutoRec) => {
+        stopFramesPlayback();
+        if (wasAutoRec) setTimeout(() => stopRecording(), 250);
+      },
+    };
 
     const firstFrame = frames[0];
     if (!resumeState) {
@@ -4493,181 +4245,13 @@ export default function App() {
       if (firstFrame?.drawings) setDrawings(JSON.parse(JSON.stringify(firstFrame.drawings)));
       setActiveFrameIndex(0);
     }
+
+    PLAYBACK_MASTER.active = true;
     setIsPlayingFrames(true);
 
     if (autoRecord && !isRecording) {
       startRecording();
     }
-
-    const ballState = { pieceKey: null, entryWorld: [0, 0.24, 0], enterT: 0, lastWorld: [0, 0.24, 0] };
-    const toWorldField = (obj2d) => {
-      if (isPC) return [(obj2d?.x ?? 52.5) - 52.5, Math.max(0.24, obj2d?.elevation ?? 0.24), (obj2d?.y ?? 34) - 34];
-      return [52.5 - (obj2d?.y ?? 34), Math.max(0.24, obj2d?.elevation ?? 0.24), (obj2d?.x ?? 52.5) - 34];
-    };
-    const smooth = (x) => x * x * (3 - 2 * x);
-    const clamp01 = (v) => Math.min(1, Math.max(0, v));
-    const lerp = (a, b, k) => a + (b - a) * k;
-
-    let lastPerf = performance.now();
-
-    const step = (now) => {
-      if (!PLAYBACK_MASTER.active) return;
-      const dt = Math.min((now - lastPerf) / 1000, 0.05);
-      lastPerf = now;
-
-      PLAYBACK_MASTER.T += dt * playbackSpeed;
-
-      if (PLAYBACK_MASTER.T >= tl.total) {
-        if (loopFrames && !autoRecord) {
-          PLAYBACK_MASTER.T = 0;
-          ballState.pieceKey = null;
-          if (frames[0]?.drawings) setDrawings(JSON.parse(JSON.stringify(frames[0].drawings)));
-        } else {
-          PLAYBACK_MASTER.T = tl.total;
-          PLAYBACK_MASTER.active = false;
-          stopFramesPlayback();
-          if (autoRecord) setTimeout(() => stopRecording(), 250);
-          return;
-        }
-      }
-
-      const T = PLAYBACK_MASTER.T;
-      const seg = segAtTime(tl, T);
-      const localT = T - seg.t0;
-      const rawT = clamp01(localT / Math.max(0.05, seg.dur));
-      const easeT = smooth(rawT);
-
-      livePlaybackProgressRef.current = { segmentIdx: seg.i, rawT };
-      const nextFrameIdx = rawT < 0.88 ? seg.i : Math.min(frames.length - 1, seg.i + 1);
-      setActiveFrameIndex((prev) => (prev === nextFrameIdx ? prev : nextFrameIdx));
-
-      // 2. Resolver posición exacta del balón (REST | HOLD en hueso real | FLIGHT)
-      const piece = seg.ball.find((p) => localT >= p.t0 && localT < p.t1) || seg.ball[seg.ball.length - 1];
-      if (piece) {
-        const pKey = `${seg.i}:${piece.type}:${piece.t0}`;
-        if (pKey !== ballState.pieceKey) {
-      ballState.pieceKey = pKey;
-      ballState.entryWorld = [...ballState.lastWorld];
-      ballState.enterT = T;
-      ballState.fl = null;
-      if (piece.type === 'HOLD') {
-        PLAYBACK_MASTER.ball.enterT = T;
-        PLAYBACK_MASTER.ball.entryPos = [...ballState.lastWorld];
-        PLAYBACK_MASTER.ball.bone = piece.bone || 'handsMid';
-        PLAYBACK_MASTER.ball.pose = piece.pose || null;
-        PLAYBACK_MASTER.ball.vel = null;
-        PLAYBACK_MASTER.ball.hLast = null;
-      } else if (piece.type === 'FLIGHT' && !piece.air && PLAYBACK_MASTER.ball.mode === 'HOLD' && PLAYBACK_MASTER.ball.owner === piece.passer) {
-        // ENTREGA CONTINUA (suelta con la mano): el balón parte del punto donde la mano está AHORA y con la
-        // velocidad real de la mano; luego acelera suavemente a la velocidad de crucero y llega a tArr exacto.
-        const bp = PLAYBACK_MASTER.ball;
-     const a = [...ballState.lastWorld];
-        const b0 = toWorldField(piece.to);
-        const ddx = b0[0] - a[0], ddz = b0[2] - a[2];
-        const D = Math.hypot(ddx, ddz);
-        const dirX = D > 1e-6 ? ddx / D : 0, dirZ = D > 1e-6 ? ddz / D : 1;
-        const hv = bp.vel ? Math.max(0, bp.vel[0] * dirX + bp.vel[2] * dirZ) : (piece.v0 ?? null);
-        const Tf = Math.max(0.2, seg.t0 + piece.t1 - T);
-        ballState.entryWorld = a;
-        ballState.fl = { a, dirX, dirZ, D, Tf, t0: T, prof: rollProfile(D, Tf, hv) };
-        if (typeof window !== 'undefined' && window.__SYNC_DEBUG) {
-          console.info('[SYNC] suelta', {
-            pose: bp.pose, planeada: +(seg.t0 + piece.t0).toFixed(3), real: +T.toFixed(3),
-            vManoHoriz: hv != null ? +hv.toFixed(2) : null, vInicial: +ballState.fl.prof.v0c.toFixed(2), vCrucero: +ballState.fl.prof.vc.toFixed(2),
-            distancia: +D.toFixed(2), duracion: +Tf.toFixed(2),
-          });
-        }
-      }
-    }
-
-    let targetW = ballState.lastWorld;
-    if (piece.type === 'HOLD') {
-      targetW = PLAYBACK_MASTER.ball.pos || ballState.lastWorld;
-    } else if (piece.type === 'FLIGHT' && ballState.fl) {
-      const f = ballState.fl;
-      const tau = Math.max(0.025, T - f.t0);
-      // Velocidad constante directa (sin rampa lenta ni frenado al soltar)
-      const prog = Math.min(1, tau / Math.max(0.15, f.Tf));
-      const sd = f.D * prog;
-      const kd = Math.min(1, tau / 0.09);
-      const drop = 1 - kd * kd * (3 - 2 * kd);
-      targetW = [f.a[0] + f.dirX * sd, 0.24 + (f.a[1] - 0.24) * drop, f.a[2] + f.dirZ * sd];
-    } else if (piece.type === 'FLIGHT') {
-      const u = clamp01((localT - piece.t0) / Math.max(0.05, piece.t1 - piece.t0));
-      const a = ballState.entryWorld;
-      const b = toWorldField(piece.to);
-      const dist = Math.hypot(b[0] - a[0], b[2] - a[2]);
-      const arc = piece.air ? Math.min(3.2, Math.max(0.7, dist * 0.18)) : 0;
-      const horiz = u;
-      const y = 0.24 + (a[1] - 0.24) * (piece.air ? (1 - u) : Math.pow(1 - u, 5)) + (piece.air ? Math.sin(Math.PI * u) * arc : 0);
-      targetW = [lerp(a[0], b[0], horiz), y, lerp(a[2], b[2], horiz)];
-    } else {
-      targetW = toWorldField(piece.pos);
-      targetW[1] = 0.24;
-    }
-
-    ballState.lastWorld = targetW;
-    if (piece.type !== 'HOLD') PLAYBACK_MASTER.ball.pos = targetW;
-    PLAYBACK_MASTER.ball.mode = piece.type;
-    PLAYBACK_MASTER.ball.owner = piece.owner || null;
-      }
-
-      // 3. Interpolar desplazamiento táctico (x, y) y orientación de los jugadores
-      const fromObjs = seg.fromF?.objects || [];
-      const toObjs = seg.toF?.objects || [];
-      const toBall2d = toObjs.find((o) => o.type === 'ball');
-
-      const otherPlayers = toObjs.filter((o) => o.type === 'player');
-
-      const interpObjs = toObjs.map((targetObj) => {
-        const startObj = fromObjs.find((o) => o.id === targetObj.id) || targetObj;
-        const nx = (startObj.x ?? 0) + ((targetObj.x ?? 0) - (startObj.x ?? 0)) * easeT;
-        const ny = (startObj.y ?? 0) + ((targetObj.y ?? 0) - (startObj.y ?? 0)) * easeT;
-
-        let rotDeg = targetObj.rotation ?? startObj.rotation ?? 0;
-
-        if (targetObj.type === 'player') {
-          // Apuntar hacia el otro jugador activo (pasador/receptor) o hacia el balón si está lejos (> 1.5 m)
-          const rival = otherPlayers.find((p) => p.id !== targetObj.id);
-          const aimTarget =
-            toBall2d && Math.hypot((toBall2d.x ?? 0) - nx, (toBall2d.y ?? 0) - ny) > 1.5
-              ? toBall2d
-              : rival;
-
-          if (aimTarget) {
-            const fdx = (aimTarget.x ?? 0) - nx;
-            const fdy = (aimTarget.y ?? 0) - ny;
-            if (Math.hypot(fdx, fdy) > 0.35) {
-              const targetDeg = (Math.atan2(fdy, fdx) * 180) / Math.PI;
-              const startDeg = startObj.rotation ?? targetDeg;
-              const diff = ((targetDeg - startDeg + 540) % 360) - 180;
-              rotDeg = startDeg + diff * smooth(clamp01(rawT / 0.30));
-            }
-          }
-        }
-
-        const track = tl.tracks[targetObj.id];
-        let activePose = targetObj.animation || startObj.animation || 'defensive';
-        if (track && track.length > 0) {
-          for (let n = track.length - 1; n >= 0; n--) {
-            if (T >= track[n].start) { activePose = track[n].pose; break; }
-          }
-        }
-
-        return {
-          ...targetObj,
-          x: nx,
-          y: ny,
-          rotation: rotDeg,
-          animation: activePose,
-        };
-      });
-
-      setObjects(interpObjs);
-      frameAnimRafRef.current = requestAnimationFrame(step);
-    };
-
-    frameAnimRafRef.current = requestAnimationFrame(step);
   };
   const toggleFrameBallLob = () => {
     setFrames((prev) =>
