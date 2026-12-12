@@ -3313,10 +3313,13 @@ function TacticalBall3D({ obj, pos, objects, isPC, onDown, handlePointerMove, ha
       const bData = PLAYER_BONES_WORLD[p.id];
       if (!bData) continue;
       const anim = p.animation || bData.key || '';
-      const isHandPose = ['scoop_catch', 'aerial_catch', 'aerial_save', 'body_block', 'diving_low', 'underhand_throw', 'overhand_throw', 'short_throw', 'long_throw', 'throw_in'].includes(anim)
-        || (p.role === 'GK' && Number(obj?.elevation || 0) >= 0.85 && Number(obj?.elevation || 0) <= 1.65);
-      const isFootPose = ['pass', 'short_pass', 'shoot', 'power_shot', 'volley', 'diving_shot', 'punt'].includes(anim);
-      const isHeadPose = anim === 'header';
+      const elev = Number(obj?.elevation || 0);
+      const isHandPose = elev < 2.2 && (
+        ['scoop_catch', 'aerial_catch', 'aerial_save', 'body_block', 'diving_low', 'underhand_throw', 'overhand_throw', 'short_throw', 'long_throw', 'throw_in', 'punt', 'punt_kick'].includes(anim)
+        || (p.role === 'GK' && elev >= 0.85 && elev <= 1.65)
+      );
+      const isFootPose = elev < 1.2 && ['pass', 'short_pass', 'shoot', 'power_shot', 'volley', 'diving_shot', 'punt'].includes(anim);
+      const isHeadPose = elev < 2.2 && anim === 'header';
 
       let anchor = null;
       if (isHandPose) {
@@ -6473,10 +6476,10 @@ Sin markdown. Inicia con [ y termina con ]:`;
           <button
             type="button"
             onClick={() => {
-              setObjects((prev) => prev.map((o) => o.id === selectedObj.id ? { ...o, elevation: 2.8 } : o));
-              setSelectedObj((prev) => ({ ...prev, elevation: 2.8 }));
+              setObjects((prev) => prev.map((o) => o.id === selectedObj.id ? { ...o, elevation: 8.4 } : o));
+              setSelectedObj((prev) => ({ ...prev, elevation: 8.4 }));
             }}
-            className={`px-2.5 py-1 text-xs rounded-lg font-medium transition ${selectedObj.elevation === 2.8 ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}
+            className={`px-2.5 py-1 text-xs rounded-lg font-medium transition ${selectedObj.elevation === 8.4 ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}
           >
             Aéreo
           </button>
