@@ -169,16 +169,19 @@ export function compileTacticalTimeline(frames) {
 
       const mP = metaOfPose(releasePose);
       const mR = metaOfPose(receiver?.animation);
-      const isAir = fB?.ballLob === true;
-      const flight = clampV(dBall / (isAir ? 10.5 : 9.2), 0.78, 1.85);
+      const isAerialCatch = receiver?.animation === 'aerial_catch' || receiver?.animation === 'aerial_save';
+      const isAir = fB?.ballLob === true || isAerialCatch || (bA?.elevation ?? 0) >= 3.0 || (bB?.elevation ?? 0) >= 3.0;
+      const flight = clampV(dBall / (isAir ? 8.8 : 9.2), isAerialCatch ? 1.45 : 0.78, 2.20);
 
       const relClipDur = (CLIP_DUR_CACHE[releasePose] || 1.15) / (mP.rate || 1);
       const tRel = Math.max(0.18, eventTimeSec(releasePose) - 0.045);
       const tArr = tRel + flight;
       const startP = Math.max(0, tRel - eventTimeSec(releasePose));
-      const catchLead = mR.kind === 'catch' ? Math.min(flight * 0.56, eventTimeSec(receiver?.animation)) : 0;
-      const startR = Math.max(tRel + 0.12, tArr - catchLead);
-      seg.dur = Math.max(1.25, tArr + 0.24);
+      const catchLead = mR.kind === 'catch'
+        ? (isAerialCatch ? 0.82 : Math.min(flight * 0.56, eventTimeSec(receiver?.animation)))
+        : 0;
+      const startR = Math.max(tRel + 0.15, tArr - catchLead);
+      seg.dur = Math.max(1.25, tArr + 0.35);
 
       pA.forEach((p) => {
         const endP = pB.find((q) => q.id === p.id) || p;
@@ -188,7 +191,7 @@ export function compileTacticalTimeline(frames) {
           pushClip(p.id, rPose, T + startP);
           pushClip(p.id, 'defensive', T + startP + relClipDur);
         } else if (receiver && p.id === receiver.id && mR.kind === 'catch') {
-          pushClip(p.id, p.animation || 'defensive', T);
+          pushClip(p.id, 'defensive', T);
           pushClip(p.id, endP.animation, T + startR);
         } else if (moveD > 0.6) {
           pushClip(p.id, moveD > 16 ? 'sprint' : 'jog', T);
@@ -202,7 +205,7 @@ export function compileTacticalTimeline(frames) {
         heldBone && passer
           ? { type: 'HOLD', owner: passer.id, bone: heldBone, pose: releasePose, t0: 0, t1: tRel }
           : { type: 'REST', pos: bA, t0: 0, t1: tRel },
-        { type: 'FLIGHT', from: bA, to: bB, air: isAir, t0: tRel, t1: tArr, passer: passer?.id, v0: getReleaseInfo(releasePose)?.v0 },
+        { type: 'FLIGHT', from: bA, to: bB, air: isAir, t0: tRel, t1: tArr, passer: passer?.id, catchPose: receiver?.animation, v0: getReleaseInfo(releasePose)?.v0 },
         receiver && mR.kind === 'catch' && mR.holdBone
           ? { type: 'HOLD', owner: receiver.id, bone: mR.holdBone, t0: tArr, t1: seg.dur }
           : { type: 'REST', pos: bB, t0: tArr, t1: seg.dur },
@@ -367,15 +370,24 @@ export function stepPlaybackInFrame(delta) {
    const sd = Math.min(f.D, vStart * tau + (f.D - vStart * tau) * (tau / Math.max(0.15, f.Tf)));
    const kd = Math.min(1, tau / 0.08);
    const drop = 1 - kd * kd * (3 - 2 * kd);
-   targetW = [f.a[0] + f.dirX * sd, 0.24 + (f.a[1] - 0.24) * drop, f.a[2] + f.dirZ * sd];
-    } else if (piece.type === 'FLIGHT') {
+   } else if (piece.type === 'FLIGHT') {
       const u = clamp01((localT - piece.t0) / Math.max(0.05, piece.t1 - piece.t0));
       const a = bs.entryWorld;
       const b = toWorldField(piece.to);
+      const isAerial = piece.catchPose === 'aerial_catch' || piece.catchPose === 'aerial_save';
       const dist = Math.hypot(b[0] - a[0], b[2] - a[2]);
-      const arc = piece.air ? Math.min(3.2, Math.max(0.7, dist * 0.18)) : 0;
-      const y = 0.24 + (a[1] - 0.24) * (piece.air ? (1 - u) : Math.pow(1 - u, 5)) + (piece.air ? Math.sin(Math.PI * u) * arc : 0);
+      let y;
+      if (isAerial) {
+        const catchHigh = Math.max(b[1], 8.4);
+        const arc = Math.min(2.6, Math.max(1.8, dist * 0.14));
+        y = lerp(a[1], catchHigh, Math.pow(u, 0.85)) + Math.sin(Math.PI * u) * arc;
+      } else {
+        const arc = piece.air ? Math.min(3.6, Math.max(1.1, dist * 0.20)) : 0;
+        const baseY = lerp(a[1], b[1], piece.air ? u : 1 - Math.pow(1 - u, 5));
+        y = baseY + (piece.air ? Math.sin(Math.PI * u) * arc : 0);
+      }
       targetW = [lerp(a[0], b[0], u), y, lerp(a[2], b[2], u)];
+      
     } else {
       targetW = toWorldField(piece.pos);
       targetW[1] = 0.24;
