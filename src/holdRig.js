@@ -149,23 +149,8 @@ export function solveHold(h, ballR, age, out, center) {
     out.palmsBall[0] = center.x;
     out.palmsBall[1] = center.y;
     out.palmsBall[2] = center.z;
-  }
-
-  if (h.hips && h.neck && h.torsoR > 0) {
-    const w = smooth(Math.min(1, age / T.BODY_RAMP));
-    if (w > 0) {
-      h.hips.getWorldPosition(_a);
-      h.neck.getWorldPosition(_b);
-      _ab.copy(_b).sub(_a);
-      const u = THREE.MathUtils.clamp(_q.copy(center).sub(_a).dot(_ab) / (_ab.lengthSq() || 1e-6), 0, 1);
-      _q.copy(_a).addScaledVector(_ab, u);
-      const d = center.distanceTo(_q);
-      const min = h.torsoR + ballR;
-      if (d < min && d > 1e-5) {
-        const pushed = _q.clone().add(center.clone().sub(_q).setLength(min));
-        center.lerp(pushed, w);
-      }
-    }
+  center.y = Math.max(0.24, center.y);
+  return true;
   }
   center.y = Math.max(0.24, center.y);
   return true;
