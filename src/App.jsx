@@ -6476,10 +6476,10 @@ Sin markdown. Inicia con [ y termina con ]:`;
           <button
             type="button"
             onClick={() => {
-              setObjects((prev) => prev.map((o) => o.id === selectedObj.id ? { ...o, elevation: 8.4 } : o));
-              setSelectedObj((prev) => ({ ...prev, elevation: 8.4 }));
+              setObjects((prev) => prev.map((o) => o.id === selectedObj.id ? { ...o, elevation: 10.2 } : o));
+              setSelectedObj((prev) => ({ ...prev, elevation: 10.2 }));
             }}
-            className={`px-2.5 py-1 text-xs rounded-lg font-medium transition ${selectedObj.elevation === 8.4 ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}
+            className={`px-2.5 py-1 text-xs rounded-lg font-medium transition ${selectedObj.elevation === 10.2 ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}
           >
             Aéreo
           </button>
