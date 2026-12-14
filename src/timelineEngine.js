@@ -378,9 +378,7 @@ export function stepPlaybackInFrame(delta) {
       const dist = Math.hypot(b[0] - a[0], b[2] - a[2]);
       let y;
       if (isAerial) {
-        const catchHigh = Math.max(b[1], 8.4);
-        const arc = Math.min(2.6, Math.max(1.8, dist * 0.14));
-        y = lerp(a[1], catchHigh, Math.pow(u, 0.85)) + Math.sin(Math.PI * u) * arc;
+        y = Math.max(b[1], 10.2);
       } else {
         const arc = piece.air ? Math.min(3.6, Math.max(1.1, dist * 0.20)) : 0;
         const baseY = lerp(a[1], b[1], piece.air ? u : 1 - Math.pow(1 - u, 5));
