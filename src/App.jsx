@@ -2163,7 +2163,10 @@ function GLBPlayer({ playerId, color, number, isSelected, onClick, facing = 0, r
       if (rightHand) ballR.set(rh.x + fwdX * 0.18, Math.max(0.24, rh.y + 0.08), rh.z + fwdZ * 0.18);
       else ballR.copy(palmsBall);
     }
-
+      if (pmNow.active && pmNow.ball.mode === 'FLIGHT' && boneRefs.hold) {
+      pmNow.livePalms = pmNow.livePalms || {};
+      pmNow.livePalms[playerId] = [palmsBall.x, palmsBall.y, palmsBall.z];
+    }
     // Sincronización directa sin retraso de 1 frame + telemetría QA mientras este jugador retiene el balón
     if (isHolder) {
       const targetHold = pmNow.ball.bone === 'rightHand' ? ballR : palmsBall;
