@@ -2,7 +2,7 @@
 // Motor determinista unificado de reproducción táctica (se ejecuta dentro de useFrame de Three.js)
 import { getReleaseInfo, analyzeReleases, RELEASE_RULES } from './releaseProbe';
 import { rollProfile } from './throwMath';
-
+import { HOLDLIVE } from './holdRig';
 export const ANIM_META = {
   pass:            { kind: 'release', eventAt: 0.18, rate: 1,    holdBone: null,        fade: 0.12 },
   short_pass:      { kind: 'release', eventAt: 0.18, rate: 1,    holdBone: null,        fade: 0.12 },
@@ -177,10 +177,12 @@ export function compileTacticalTimeline(frames) {
       const tRel = Math.max(0.18, eventTimeSec(releasePose) - 0.045);
       const tArr = tRel + flight;
       const startP = Math.max(0, tRel - eventTimeSec(releasePose));
+      const catchInfo = receiver && mR.kind === 'catch' ? getReleaseInfo(receiver.animation) : null;
+      const catchDur = (CLIP_DUR_CACHE[receiver?.animation] || 1.65) / (mR.rate || 1);
       const catchLead = mR.kind === 'catch'
-        ? (isAerialCatch ? 0.82 : Math.min(flight * 0.56, eventTimeSec(receiver?.animation)))
+        ? (catchInfo ? catchInfo.t : (isAerialCatch ? catchDur * 0.62 : Math.min(flight * 0.56, eventTimeSec(receiver?.animation))))
         : 0;
-      const startR = Math.max(tRel + 0.15, tArr - catchLead);
+      const startR = Math.max(0.05, tArr - catchLead);
       seg.dur = Math.max(1.25, tArr + 0.35);
 
       pA.forEach((p) => {
@@ -375,16 +377,27 @@ export function stepPlaybackInFrame(delta) {
       const a = bs.entryWorld;
       const b = toWorldField(piece.to);
       const isAerial = piece.catchPose === 'aerial_catch' || piece.catchPose === 'aerial_save';
+      const catchInfo = isAerial ? getReleaseInfo(piece.catchPose) : null;
       const dist = Math.hypot(b[0] - a[0], b[2] - a[2]);
+
       let y;
+      let endX = b[0], endZ = b[2];
       if (isAerial) {
-        y = Math.max(b[1], 10.2);
-      } else {
+        const gkHands = pm.livePalms && piece.owner ? pm.livePalms[piece.owner] : null;
+        if (gkHands) {
+          endX = lerp(b[0], gkHands[0], u);
+          endZ = lerp(b[2], gkHands[2], u);
+        }
+        const y0 = a[1];
+        const y1 = gkHands ? gkHands[1] : 2.15;
+        const apexBoost = Math.min(0.65, dist * 0.02);
+        y = lerp(y0, y1, u) + Math.sin(Math.PI * u) * apexBoost;
+        } else {
         const arc = piece.air ? Math.min(3.6, Math.max(1.1, dist * 0.20)) : 0;
         const baseY = lerp(a[1], b[1], piece.air ? u : 1 - Math.pow(1 - u, 5));
         y = baseY + (piece.air ? Math.sin(Math.PI * u) * arc : 0);
       }
-      targetW = [lerp(a[0], b[0], u), y, lerp(a[2], b[2], u)];
+      targetW = [lerp(a[0], endX, u), y, lerp(a[2], endZ, u)];
       
     } else {
       targetW = toWorldField(piece.pos);
