@@ -4,16 +4,19 @@
 // UNA vez por acción durante el prewarm. Si algo falla, el motor sigue con eventAt (comportamiento actual).
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils';
-import { calibrateHoldRig } from './holdRig';
+import { calibrateHoldRig, solveHold } from './holdRig';
 import { detectRelease, pickPalmAxis } from './throwMath';
 
 // Regla de suelta por acción:
 //   'lowest'    -> péndulo (saque bajo): el balón sale cuando la palma llega al punto más bajo
 //   'peakSpeed' -> lanzamiento: el balón sale en el pico de velocidad de la mano
+//   'peakHands' -> atrapado aéreo: el balón llega al punto más alto de ambas palmas
 // axis: 'up' (la palma SOSTIENE el balón) | 'velocity' (la palma EMPUJA el balón)
 export const RELEASE_RULES = {
   underhand_throw: { rule: 'lowest', axis: 'up' },
   overhand_throw: { rule: 'peakSpeed', axis: 'velocity' },
+  aerial_catch: { rule: 'peakHands' },
+  aerial_save: { rule: 'peakHands' },
 };
 
 export const RELEASE_DATA = Object.create(null);   // pose -> { ok, t, tBack, v0, yRel, dur, axisLocal, ... }
@@ -123,6 +126,47 @@ export function analyzeReleases({ poses, catOf, getClip }) {
       if (!probe) continue;
       const clip = getClip(cat, pose, probe.root);
       if (!clip) continue;
+      if (cfg.rule === 'peakHands') {
+        const act = probe.mixer.clipAction(clip, probe.root);
+        act.reset();
+        act.setLoop(THREE.LoopOnce, 1);
+        act.clampWhenFinished = true;
+        act.enabled = true;
+        act.setEffectiveWeight(1);
+        act.play();
+
+        const dur = clip.duration || 1;
+        const center = new THREE.Vector3();
+        let maxY = -Infinity;
+        let tPeak = dur * 0.46;
+        let bestPos = [0, 2.2, 0];
+
+        for (let i = 0; i <= 96; i++) {
+          const t = (dur * i) / 96;
+          act.time = Math.min(t, dur - 1e-4);
+          probe.mixer.update(0);
+          probe.root.updateMatrixWorld(true);
+          if (solveHold(probe.hold, 0.24, 0, null, center) && center.y > maxY) {
+            maxY = center.y;
+            tPeak = t;
+            bestPos = [center.x, center.y, center.z];
+          }
+        }
+        act.stop();
+        probe.mixer.uncacheAction(clip, probe.root);
+
+        RELEASE_DATA[pose] = {
+          ok: true,
+          t: tPeak,
+          yCatch: maxY,
+          catchOffset: bestPos, // [x, y, z] relativo al origen del arquero en el instante del atrapado
+          dur,
+        };
+        console.info(
+          `[catch] ${pose}: pico manos=${tPeak.toFixed(3)}s (${((tPeak / dur) * 100).toFixed(0)}% del clip) altura_manos=${maxY.toFixed(2)}m`
+        );
+        continue;
+      }
       const { S, cands } = sampleClip(probe, clip);
       const det = detectRelease(S, cfg.rule);
       if (!det.ok) { console.warn(`[release] ${pose}: ${det.why}; se mantiene eventAt`); continue; }
